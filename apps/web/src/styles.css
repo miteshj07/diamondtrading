@@ -1,0 +1,808 @@
+/*
+  Diamond Books
+
+  The look comes from the trader's desk: the folded white parcel paper with
+  its pale blue tissue liner, grading written on it in blue ballpoint, and
+  the dense, condensed figures of a price sheet. One typeface (Archivo) does
+  everything by changing width: condensed for figures and tables, regular
+  for reading, a little wide for names.
+
+  Square corners and ruled lines throughout. No shadows.
+*/
+
+:root {
+  --paper: #f5f8fc; /* the desk-side of a parcel paper */
+  --sheet: #ffffff;
+  --tissue: #dce8f6; /* the blue liner inside the paper */
+  --tissue-deep: #b6cce8;
+  --ink: #1b2b6b; /* blue ballpoint */
+  --graphite: #20242c;
+  --pencil: #566072;
+  --rule: #c5d0de;
+  --red: #b3202a; /* ledger red: money owed, warnings */
+  --green: #17734a;
+  --amber: #8a5a00;
+
+  --condensed: 82%;
+  --step--1: 0.8125rem; /* 13 */
+  --step-0: 0.9375rem; /* 15 */
+  --step-1: 1.125rem; /* 18 */
+  --step-2: 1.5rem; /* 24 */
+  --step-3: 2rem; /* 32 */
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: 'Archivo Variable', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 100%;
+  color: var(--graphite);
+  background: var(--paper);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-size: var(--step-0);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+fieldset {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--step-3);
+  font-weight: 700;
+  font-stretch: 108%;
+  line-height: 1.1;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: var(--step-1);
+  font-weight: 650;
+  color: var(--ink);
+}
+
+h3 {
+  font-size: var(--step-0);
+  font-weight: 650;
+  margin-top: 1.5rem;
+}
+
+a {
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.quiet {
+  color: var(--pencil);
+}
+
+.pending {
+  color: var(--amber);
+  font-style: italic;
+}
+
+.lead {
+  max-width: 68ch;
+}
+
+/* ---------------------------------------------------------------- masthead */
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 2rem;
+  padding: 0.875rem 1.5rem 0;
+  border-bottom: 2px solid var(--ink);
+  background: var(--sheet);
+}
+
+.brand {
+  font-size: var(--step-1);
+  font-weight: 750;
+  font-stretch: 112%;
+  color: var(--ink);
+  text-decoration: none;
+  padding-bottom: 0.75rem;
+}
+
+.masthead nav {
+  display: flex;
+  gap: 0.25rem 1.5rem;
+  overflow-x: auto;
+}
+
+.masthead nav a {
+  padding: 0.25rem 0 0.625rem;
+  color: var(--graphite);
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 4px solid transparent;
+  font-weight: 500;
+}
+
+.masthead nav a:hover {
+  border-bottom-color: var(--tissue-deep);
+}
+
+.masthead nav a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 650;
+  border-bottom-color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ layout */
+
+main {
+  padding: 1.5rem;
+}
+
+.screen {
+  display: grid;
+  /* minmax(0, ...) lets a wide table scroll inside its own box on a phone
+     instead of stretching the whole page */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-content: start;
+}
+
+.screen.has-footer {
+  padding-bottom: 1rem;
+}
+
+.screen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.standby {
+  max-width: 60ch;
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 2rem;
+}
+
+.empty {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  padding: 1.5rem 0;
+  color: var(--pencil);
+  border-top: 1px solid var(--rule);
+}
+
+.panel {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  padding: 1.25rem;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+/* ------------------------------------------------------------------- forms */
+
+.form-grid {
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: 0.875rem 1rem;
+  align-items: start;
+}
+
+.form-grid > h2,
+.form-grid > .problems,
+.form-grid > .form-actions,
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+
+.field-label {
+  font-size: var(--step--1);
+  font-weight: 600;
+  font-stretch: 90%;
+  color: var(--pencil);
+  padding: 0;
+}
+
+.field-hint {
+  font-size: var(--step--1);
+  color: var(--pencil);
+}
+
+.field-hint.caution {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.span-2 {
+  grid-column: span 2;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input:not([type='checkbox'], [type='file']),
+select {
+  width: 100%;
+  min-width: 0;
+  height: 2.375rem;
+  padding: 0 0.625rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  font-stretch: 92%;
+}
+
+input::placeholder {
+  color: #9aa5b5;
+}
+
+input:not([type='checkbox'], [type='file']):focus,
+select:focus {
+  background: #f2f7fd;
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: 0;
+}
+
+.inline {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.inline .short {
+  width: 5.5rem;
+  flex: none;
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.checks legend {
+  margin-bottom: 0.25rem;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.note {
+  color: var(--green);
+}
+
+.button,
+.button-outline,
+.button-quiet {
+  height: 2.375rem;
+  padding: 0 1rem;
+  border-radius: 2px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.button {
+  background: var(--ink);
+  color: #fff;
+  border: 1px solid var(--ink);
+}
+
+.button:hover {
+  background: #14204f;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.button.danger {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.button-outline {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  justify-self: start;
+}
+
+.button-outline:hover {
+  background: var(--tissue);
+}
+
+.button-quiet {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.button-quiet.danger {
+  color: var(--red);
+}
+
+.filters {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.filters input {
+  width: 15rem;
+}
+
+.filters select {
+  width: 9.5rem;
+}
+
+/* ------------------------------------------------------- problems, notices */
+
+.problems {
+  border-left: 4px solid var(--red);
+  background: var(--sheet);
+  padding: 0.75rem 1rem;
+  color: var(--red);
+  font-weight: 600;
+}
+
+.problems ul {
+  margin: 0.375rem 0 0;
+  padding-left: 1.25rem;
+  font-weight: 400;
+  color: var(--graphite);
+}
+
+.warning {
+  color: var(--red);
+}
+
+.reminder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.25rem;
+  padding: 0.75rem 1rem;
+  background: var(--sheet);
+  border: 1px solid var(--red);
+  border-left-width: 4px;
+  color: var(--red);
+  font-weight: 600;
+}
+
+.restore {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  padding-top: 0.5rem;
+}
+
+/* ------------------------------------------------------------ ledger table */
+
+.table-wrap {
+  overflow-x: auto;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.ledger {
+  width: 100%;
+  border-collapse: collapse;
+  font-stretch: var(--condensed);
+  font-size: var(--step-0);
+}
+
+.ledger th,
+.ledger td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--rule);
+}
+
+.ledger th {
+  background: var(--tissue);
+  color: var(--ink);
+  font-size: var(--step--1);
+  font-weight: 650;
+  border-bottom-color: var(--tissue-deep);
+}
+
+.ledger .num {
+  text-align: right;
+}
+
+.ledger tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ledger tbody tr:hover {
+  background: #f2f7fd;
+}
+
+.ledger tbody tr.is-selected {
+  background: var(--tissue);
+}
+
+.row-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-weight: 650;
+  color: var(--ink);
+  cursor: pointer;
+  font-stretch: inherit;
+}
+
+.table-foot {
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--rule);
+  color: var(--pencil);
+  font-size: var(--step--1);
+}
+
+/* A small square of colour and a word. Not a pill. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+}
+
+.status::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--pencil);
+}
+
+.status-available::before {
+  background: var(--green);
+}
+
+.status-on-memo::before {
+  background: var(--amber);
+}
+
+.status-partial-left::before {
+  background: linear-gradient(90deg, var(--green) 50%, var(--rule) 50%);
+}
+
+.status-returned::before {
+  background: var(--red);
+}
+
+/* ---------------------------------------------------------- parcel paper */
+
+.papers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+
+.paper {
+  position: relative;
+  display: grid;
+  gap: 0.625rem;
+  padding: 1.375rem 1.5rem 1.25rem;
+  background: var(--sheet);
+  border: 1px solid var(--tissue-deep);
+  /* the tissue liner showing at the edge of the paper */
+  box-shadow: inset 0 0 0 5px var(--tissue);
+}
+
+/* the folded corner */
+.paper::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  border-style: solid;
+  border-width: 0 0 1.375rem 1.375rem;
+  border-color: transparent transparent var(--paper) transparent;
+  filter: drop-shadow(-1px -1px 0 var(--tissue-deep));
+}
+
+.paper-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.paper-id {
+  font-size: var(--step-2);
+  font-weight: 750;
+  font-stretch: 108%;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+/* grading, as it is written on the paper in ballpoint */
+.paper-specs {
+  display: grid;
+  gap: 0.125rem;
+  color: var(--ink);
+  font-style: italic;
+  font-size: var(--step-1);
+  font-stretch: 88%;
+  font-weight: 450;
+  white-space: pre-wrap;
+}
+
+.paper-cost {
+  font-weight: 650;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.paper-facts {
+  display: grid;
+  gap: 0.25rem;
+  font-size: var(--step--1);
+}
+
+.paper-facts > div {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr;
+  gap: 0.75rem;
+}
+
+.paper-facts dt {
+  color: var(--pencil);
+}
+
+.detail {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  position: sticky;
+  top: 1rem;
+}
+
+.detail .paper {
+  width: 100%;
+}
+
+/* ---------------------------------------------------------- purchase entry */
+
+.stones {
+  display: grid;
+  gap: 1rem;
+}
+
+.stone {
+  display: grid;
+  gap: 0.875rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--tissue-deep);
+  padding: 0.5rem 1.25rem 1rem;
+  min-width: 0;
+}
+
+.stone legend {
+  padding: 0 0.5rem;
+  margin-left: -0.5rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.stone-id {
+  font-weight: 450;
+  font-style: italic;
+  color: var(--pencil);
+  margin-left: 0.5rem;
+}
+
+.stone-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.stone-price {
+  padding-top: 0.875rem;
+  border-top: 1px dashed var(--rule);
+}
+
+.stone-sums {
+  grid-column: span 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.75rem;
+  align-self: end;
+  min-height: 2.375rem;
+  align-items: end;
+}
+
+.stone-sums dt,
+.deal-bar dt {
+  font-size: var(--step--1);
+  font-weight: 600;
+  font-stretch: 90%;
+  color: var(--pencil);
+}
+
+.stone-sums dd {
+  font-size: var(--step-1);
+  font-weight: 650;
+  font-stretch: var(--condensed);
+  color: var(--ink);
+}
+
+.stone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+}
+
+.stone-actions .button-quiet {
+  height: auto;
+  font-size: var(--step--1);
+}
+
+.deal-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  margin: 0 -1.5rem -1.5rem;
+  padding: 0.875rem 1.5rem;
+  background: var(--sheet);
+  border-top: 2px solid var(--ink);
+}
+
+.deal-bar dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 2.25rem;
+}
+
+.deal-bar dd {
+  font-size: var(--step-2);
+  font-weight: 700;
+  font-stretch: var(--condensed);
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ phones */
+
+@media (max-width: 52rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .detail {
+    position: static;
+  }
+}
+
+@media (max-width: 40rem) {
+  main {
+    padding: 1rem;
+  }
+
+  .masthead {
+    padding: 0.75rem 1rem 0;
+  }
+
+  .brand {
+    padding-bottom: 0.25rem;
+  }
+
+  h1 {
+    font-size: var(--step-2);
+  }
+
+  .filters {
+    width: 100%;
+  }
+
+  .filters input {
+    width: auto;
+    flex: 1;
+  }
+
+  .stone {
+    padding: 0.5rem 0.875rem 0.875rem;
+  }
+
+  .stone-grid {
+    grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+  }
+
+  .stone-sums {
+    grid-column: 1 / -1;
+  }
+
+  .deal-bar {
+    margin: 0 -1rem -1rem;
+    padding: 0.625rem 1rem;
+    flex-wrap: nowrap;
+    gap: 0.75rem;
+  }
+
+  .deal-bar dl {
+    flex-wrap: nowrap;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .deal-bar .extra {
+    display: none;
+  }
+
+  .deal-bar dd {
+    font-size: var(--step-1);
+    white-space: nowrap;
+  }
+
+  .deal-bar .button {
+    padding: 0 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}
