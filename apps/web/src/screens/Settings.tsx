@@ -1,15 +1,20 @@
 import { formatStockId } from '@diamond/core';
-import { getStockIdCounter, setStockIdCounter, type BackupFile, type Db } from '@diamond/services';
+import {
+  aprilYear, exportExcel, EXPORT_FILES, getClosedUntil, getFinancialYear, getStockIdCounter, listLog, setClosedUntil, setFinancialYear, setStockIdCounter, shiftDate, zip,
+  type BackupFile, type Db, type ExportFile,
+} from '@diamond/services';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   downloadBackup,
   readBackupFile,
   requestPersistentStorage,
   restoreBooks,
+  showSample,
   storageIsPersistent,
 } from '../books.js';
-import { useLastBackup } from '../hooks.js';
-import { Field, Problems } from '../ui.js';
+import { dateLabel, saveFile, todayIso, XLSX } from '../format.js';
+import { useAction, useData, useLastBackup } from '../hooks.js';
+import { AskFirst, Field, Problems } from '../ui.js';
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -168,15 +173,149 @@ function Storage() {
   );
 }
 
-export function SettingsScreen({ db }: { db: Db }) {
+const FILE_LABEL: Record<ExportFile, string> = { Purchases: 'Purchases', Sales: 'Sales', Payments: 'Payments and dues', Stock_List: 'Stock list', Cash_Bank_Flow: 'Cash and bank' };
+
+function Excel({ db }: { db: Db }) {
+  const { run, busy, error } = useAction();
+  const one = (file: ExportFile) => run(async () => saveFile(`${file}.xlsx`, await exportExcel(db, file, todayIso()), XLSX));
+  const all = () =>
+    run(async () => {
+      const files = [];
+      for (const file of EXPORT_FILES) files.push({ name: `${file}.xlsx`, data: await exportExcel(db, file, todayIso()) });
+      saveFile(`Diamond-Books-Excel-${todayIso()}.zip`, zip(files), 'application/zip');
+    });
+  return (
+    <div className="panel">
+      <h2>Excel files</h2>
+      <p>For reading and sharing. They cannot be loaded back in, so they do not replace a backup.</p>
+      <div className="form-actions">
+        <button type="button" className="button" disabled={busy} onClick={() => void all()}>
+          Download all
+        </button>
+        {EXPORT_FILES.map((file) => (
+          <button key={file} type="button" className="button-quiet" disabled={busy} onClick={() => void one(file)}>
+            {FILE_LABEL[file]}
+          </button>
+        ))}
+      </div>
+      <Problems error={error} />
+    </div>
+  );
+}
+
+function Year({ db }: { db: Db }) {
+  const { data, error, reload } = useData(async () => ({ year: await getFinancialYear(db), closed: await getClosedUntil(db) }), [db]);
+  const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
+  const saving = useAction();
+  if (!data) return <Problems error={error} />;
+  const year = draft ?? data.year ?? aprilYear(todayIso());
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (await saving.run(() => setFinancialYear(db, year))) {
+      setDraft(null);
+      reload();
+    }
+  }
+  // Only a year that is over can be closed, or today's entries would lock.
+  const finished = year.to < todayIso() ? year.to : shiftDate(year.from, -1);
+  const close = async (date: string | null, reason: string) => {
+    await setClosedUntil(db, date, reason);
+    reload();
+  };
+  return (
+    <form className="panel form-grid" onSubmit={save}>
+      <h2>Financial year</h2>
+      <p className="field-wide">April to March is filled in. For a Diwali year, type its first and last day.</p>
+      <Field label="First day">
+        <input type="date" value={year.from} onChange={(e) => setDraft({ ...year, from: e.target.value })} />
+      </Field>
+      <Field label="Last day">
+        <input type="date" value={year.to} onChange={(e) => setDraft({ ...year, to: e.target.value })} />
+      </Field>
+      <div className="form-actions">
+        <button className="button" disabled={saving.busy}>
+          Save year
+        </button>
+      </div>
+      <Problems error={saving.error} />
+      <div className="field-wide">
+        <p>{data.closed ? `The books are closed up to ${dateLabel(data.closed)}. Nothing dated up to then can change.` : 'Close a finished year so nothing in it can change. Balances carry forward by themselves.'}</p>
+        {data.closed ? (
+          <AskFirst label="Reopen the books" confirm="Reopen" question="Why are they being reopened?" onConfirm={(reason) => close(null, reason)} />
+        ) : (
+          <AskFirst label={`Close the books up to ${dateLabel(finished)}`} confirm="Close the books" question="Type a note, for example: accounts finalised" onConfirm={(reason) => close(finished, reason)} />
+        )}
+      </div>
+    </form>
+  );
+}
+
+const ACTION = { CREATE: 'Entered', UPDATE: 'Changed', VOID: 'Voided', UNLOCK: 'Corrected' } as const;
+
+function ChangeLog({ db }: { db: Db }) {
+  const [limit, setLimit] = useState(10);
+  const { data, error } = useData(() => listLog(db, limit), [db, limit]);
+  if (!data) return <Problems error={error} />;
+  return (
+    <div className="panel">
+      <h2>What was changed</h2>
+      {data.length === 0 && <p>Every entry, correction and void is listed here.</p>}
+      <ul className="lines">
+        {data.map((e) => (
+          <li key={e.id}>
+            <span>
+              {ACTION[e.action]}: {e.what}
+              {e.reason && <small>{e.reason}</small>}
+              {(e.before || e.after) && (
+                <details>
+                  <summary>Full record</summary>
+                  {e.before && <pre>Before: {e.before}</pre>}
+                  {e.after && <pre>After: {e.after}</pre>}
+                </details>
+              )}
+            </span>
+            <small className="quiet">{new Date(e.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</small>
+          </li>
+        ))}
+      </ul>
+      {data.length === limit && (
+        <button type="button" className="button-quiet" onClick={() => setLimit(limit * 5)}>
+          Show more
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Sample({ sample }: { sample: boolean }) {
+  return (
+    <div className="panel">
+      <h2>Sample books</h2>
+      <p>
+        {sample
+          ? 'You are in the sample books. Backup and restore are only for your own books.'
+          : 'Look around two months of made-up trading. Your own books stay as they are.'}
+      </p>
+      <button type="button" className="button-outline" onClick={() => showSample(!sample)}>
+        {sample ? 'Go to my own books' : 'Open the sample books'}
+      </button>
+    </div>
+  );
+}
+
+export function SettingsScreen({ db, sample }: { db: Db; sample: boolean }) {
   return (
     <section className="screen">
       <div className="screen-head">
         <h1>Settings</h1>
       </div>
-      <Backup />
+      {!sample && <Backup />}
+      <Excel db={db} />
       <Numbering db={db} />
-      <Storage />
+      <Year db={db} />
+      {!sample && <Storage />}
+      <Sample sample={sample} />
+      <ChangeLog db={db} />
     </section>
   );
 }

@@ -75,7 +75,7 @@ describe('backup and restore', { timeout: 60_000 }, () => {
     const backup = parseBackup(file);
     expect(backup.createdAt).toBe('2026-12-26T10:00:00.000Z');
     expect(backup.migrations).toEqual(['001_init.sql']);
-    expect(backup.counts).toMatchObject({ party: 1, purchase: 2, lot: 3, lot_movement: 3, due: 2, audit_log: 2, setting: 1 });
+    expect(backup.counts).toMatchObject({ party: 1, purchase: 2, lot: 3, lot_movement: 3, due: 2, audit_log: 3, setting: 1 });
 
     const restored = await freshDb();
     await restoreBackup(restored, backup, MIGRATIONS);

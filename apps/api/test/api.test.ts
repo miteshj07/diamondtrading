@@ -46,7 +46,7 @@ const localDeal = (overrides: Record<string, unknown> = {}) => ({
 
 beforeAll(async () => {
   db = pgliteDb(new PGlite());
-  expect(await migrate(db)).toEqual(['001_init.sql']);
+  expect(await migrate(db)).toEqual(['001_init.sql', '002_returns_and_rates.sql']);
   app = buildApp(db);
   await app.ready();
 });
@@ -57,6 +57,15 @@ afterAll(async () => {
 });
 
 describe('setup', () => {
+  it('refuses other hosts and other sites', async () => {
+    const status = async (headers: Record<string, string>) => (await app.inject({ method: 'GET', url: '/api/stock', headers })).statusCode;
+    expect(await status({ host: 'evil.example:3000' })).toBe(403);
+    expect(await status({ host: 'localhost.evil.example' })).toBe(403);
+    expect(await status({ host: 'localhost:3000', origin: 'https://evil.example' })).toBe(403);
+    expect(await status({ host: 'localhost:3000', origin: 'null' })).toBe(403);
+    expect(await status({ host: '127.0.0.1:3000', origin: 'http://localhost:5173' })).toBe(200);
+  });
+
   it('answers the health check and applies migrations only once', async () => {
     expect((await get('/api/health')).body).toEqual({ ok: true });
     expect(await migrate(db)).toEqual([]);
@@ -120,7 +129,7 @@ describe('saving a purchase', () => {
     // the counter moved on, the supplier is flagged, and the save was logged
     expect((await get('/api/settings/stock-id')).body).toEqual({ prefix: 'RI', next: 3123 });
     expect((await get('/api/parties?role=supplier')).body.map((p: any) => p.name)).toEqual(['Shree Gems']);
-    expect(await count('audit_log')).toBe(1);
+    expect(await count('audit_log')).toBe(2); // the party, then the purchase
 
     // reading it back gives the same record
     expect((await get(`/api/purchases/${saved.body.id}`)).body).toEqual(saved.body);

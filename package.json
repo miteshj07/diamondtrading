@@ -15,7 +15,7 @@
     "dev": "npm run dev --workspace=@diamond/web",
     "build": "npm run build --workspace=@diamond/web",
     "preview": "npm run preview --workspace=@diamond/web",
-    "e2e": "node apps/web/e2e/smoke.mjs",
+    "e2e": "node apps/web/e2e/smoke.mjs && node apps/web/e2e/uat.mjs",
     "api": "npm run start --workspace=@diamond/api",
     "api:dev": "npm run dev --workspace=@diamond/api"
   },

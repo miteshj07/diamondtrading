@@ -1,4 +1,5 @@
 import type { PGlite } from '@electric-sql/pglite';
+import { AppError } from './errors.js';
 
 /**
  * The small database surface the services use. It has two adapters:
@@ -44,6 +45,13 @@ export function pgliteDb(lite: PGlite): Db {
           },
         }),
       );
+      // PGlite's own transaction() returns before the browser has stored the
+      // commit, so closing the tab right after "saved" would lose it.
+      try {
+        await lite.syncToFs();
+      } catch {
+        throw new AppError(507, 'This was entered, but the computer could not store it. Download a backup now, free some disk space, then reload.');
+      }
       return result as T;
     },
     close: () => lite.close(),

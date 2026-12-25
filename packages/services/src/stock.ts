@@ -8,7 +8,7 @@ export type LotStatus = (typeof STATUSES)[number];
 
 export interface StockFilter {
   status?: string;
-  /** Matches Stock ID or report number. */
+  /** Matches Stock ID, report number or specs, e.g. "round f vs1". */
   search?: string;
 }
 
@@ -52,8 +52,11 @@ export async function listStock(db: Queryable, filter: StockFilter = {}): Promis
     where.push(`b.status = $${params.length}`);
   }
   if (filter.search?.trim()) {
-    params.push(`%${filter.search.trim().toLowerCase()}%`);
-    where.push(`(lower(l.stock_id) LIKE $${params.length} OR lower(coalesce(l.report_no, '')) LIKE $${params.length})`);
+    // Every word has to match somewhere, and % or _ are ordinary characters.
+    for (const word of filter.search.trim().toLowerCase().split(/\s+/)) {
+      params.push(`%${word.replace(/[\\%_]/g, '\\$&')}%`);
+      where.push(`lower(concat_ws(' ', l.stock_id, l.report_no, l.shape, l.color, l.clarity, l.lab)) LIKE $${params.length}`);
+    }
   }
   const sql = SELECT_STOCK + where.map((w) => ` AND ${w}`).join('') + ' ORDER BY l.id';
   return (await db.query(sql, params)).rows.map(toStockRow);

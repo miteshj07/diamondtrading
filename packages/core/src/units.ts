@@ -37,11 +37,13 @@ export function divRound(numerator: bigint, denominator: bigint): bigint {
 
 /**
  * Parse a decimal string into a scaled integer.
- * Commas and spaces are ignored. More decimals than `decimals` is an error,
- * never a silent rounding.
+ * Commas count only as thousands or lakh grouping, so "1,5" is an error and
+ * not 15. More decimals than `decimals` is an error, never a silent rounding.
  */
 export function toScaled(text: string, decimals: number): bigint {
-  const cleaned = text.replace(/[,\s]/g, '');
+  const typed = text.trim();
+  const grouped = /^[+-]?\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(typed);
+  const cleaned = grouped ? typed.replaceAll(',', '') : typed;
   const match = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(cleaned);
   if (!match || (match[2] === '' && (match[3] ?? '') === '')) {
     throw new SyntaxError(`Not a number: "${text}"`);

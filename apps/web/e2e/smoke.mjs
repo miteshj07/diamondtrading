@@ -2,57 +2,24 @@
 // first. Needs Chrome; set CHROME_PATH if it is not in one of the usual places.
 //
 //   node apps/web/e2e/smoke.mjs [screenshot-dir]
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-import { preview } from 'vite';
+import { check, run, shots, watch } from './browser.mjs';
 
-const webDir = fileURLToPath(new URL('..', import.meta.url));
-const shots = process.argv[2] ?? join(webDir, 'e2e', 'screenshots');
-mkdirSync(shots, { recursive: true });
-const PORT = 4173;
-const URL_ = `http://localhost:${PORT}/`;
-
-const failures = [];
-const check = (ok, what) => {
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
-  if (!ok) failures.push(what);
-};
-
-// Serve the built site in this process, so nothing is left running afterwards.
-const server = await preview({ root: webDir, logLevel: 'silent', preview: { port: PORT, strictPort: true } });
-
-const chromePath = [
-  process.env.CHROME_PATH,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-].find((candidate) => candidate && existsSync(candidate));
-if (!chromePath) {
-  console.error('Chrome was not found. Set CHROME_PATH to its executable.');
-  process.exit(1);
-}
-
-const browser = await chromium.launch({ executablePath: chromePath, args: ['--no-sandbox'] });
-
-try {
+await run(async (browser, URL_) => {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, acceptDownloads: true });
   const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  const errors = watch(page);
 
   // --- first run -----------------------------------------------------------
   await page.goto(URL_);
-  await page.getByText('No stock yet').waitFor({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Start my own books' }).click({ timeout: 60_000 });
+  await page.goto(`${URL_}#/stock`);
+  await page.getByText('No stock yet').waitFor();
   check(true, 'opens with empty books');
   await page.screenshot({ path: join(shots, '01-empty.png') });
 
-  await page.getByRole('button', { name: 'Enter a purchase' }).click();
+  await page.locator('main').getByRole('button', { name: 'Add purchase' }).click();
   await page.getByText('how are your Stock IDs numbered').waitFor();
   await page.getByLabel('Letters before the number').fill('RI');
   await page.getByLabel('Next number').fill('3122');
@@ -65,7 +32,7 @@ try {
   check(problems.includes('Supplier: choose who you bought from') && problems.includes('Stone 1, carats: type the weight'), 'empty form lists what is missing');
 
   // --- a two-line deal -----------------------------------------------------
-  await page.getByLabel('Supplier').selectOption('new');
+  await page.getByLabel(/^Supplier/).selectOption('new');
   await page.getByLabel("New supplier's name").fill('Shree Gems');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByLabel('Bank rate').fill('83.25');
@@ -125,16 +92,17 @@ try {
   check((await page.locator('table.ledger tbody tr').count()) === 2, 'stock lists both lots');
   check(!(await page.locator('table.ledger tbody tr').nth(1).innerText()).includes('GIA'), 'a parcel is saved without a lab');
   check(await page.getByText('never been backed up').isVisible(), 'backup reminder appears once there is data');
-  await page.getByRole('button', { name: 'RI 3122' }).click();
+  await page.getByRole('button', { name: 'RI 3122', exact: true }).click();
   await page.locator('.detail').waitFor();
   check((await page.locator('.detail').innerText()).includes('Rap $5,400.00 −35%, terms −2%'), 'stone detail shows how it was bought');
   await page.screenshot({ path: join(shots, '04-stock.png'), fullPage: true });
 
-  await page.getByLabel('Search by Stock ID or report number').fill('2141438169');
+  await page.getByLabel('Search by Stock ID, report number or specs').fill('2141438169');
   await page.waitForFunction(() => document.querySelectorAll('table.ledger tbody tr').length === 1);
   check(true, 'search by report number narrows the list');
 
   // --- data survives a reload ---------------------------------------------
+  await page.goto(`${URL_}#/stock`);
   await page.reload();
   await page.locator('table.ledger tbody tr').nth(1).waitFor({ timeout: 60_000 });
   check((await page.locator('table.ledger tbody tr').count()) === 2, 'data is still there after a reload');
@@ -148,7 +116,7 @@ try {
 
   // --- parties and settings ------------------------------------------------
   await page.goto(`${URL_}#/parties`);
-  await page.getByRole('cell', { name: 'Shree Gems' }).waitFor();
+  await page.getByRole('link', { name: 'Shree Gems' }).waitFor();
   await page.screenshot({ path: join(shots, '05-parties.png'), fullPage: true });
 
   await page.goto(`${URL_}#/settings`);
@@ -171,8 +139,7 @@ try {
   const errors2 = [];
   p2.on('pageerror', (e) => errors2.push(e.message));
   await p2.goto(URL_);
-  await p2.getByText('No stock yet').waitFor({ timeout: 60_000 });
-  await p2.goto(`${URL_}#/settings`);
+  await p2.getByRole('button', { name: 'I have a backup file' }).click({ timeout: 60_000 });
   await p2.getByLabel('Backup file').setInputFiles(backupPath);
   await p2.getByText('It holds 1 purchase, 2 stones and lots and 1 party.').waitFor();
   await p2.screenshot({ path: join(shots, '07-restore.png'), fullPage: true });
@@ -203,13 +170,4 @@ try {
   const overflow = await p2.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(overflow <= 0, `purchase entry fits a phone (${overflow}px)`);
   await fresh.close();
-} catch (error) {
-  failures.push(`crashed: ${error.message}`);
-  console.error(error);
-} finally {
-  await browser.close();
-  await new Promise((resolve) => server.httpServer.close(resolve));
-}
-
-console.log(failures.length === 0 ? '\nAll browser checks passed.' : `\n${failures.length} check(s) failed.`);
-process.exit(failures.length === 0 ? 0 : 1);
+});

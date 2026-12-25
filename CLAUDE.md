@@ -75,9 +75,8 @@ The services run unchanged in three places: the browser (PGlite), tests
   real deals once his Excel sheets arrive.
 - Schema and API tests run the real migration inside PGlite, so no database
   server is needed.
-- `apps/web/e2e/smoke.mjs` drives the built site in headless Chrome: purchase
-  entry, persistence across reload, the one-tab lock, backup download, and
-  restore in a fresh browser profile.
+- `apps/web/e2e/smoke.mjs` and `uat.mjs` drive the built site in headless
+  Chrome. Set `SITE_URL` to run them against the live site.
 
 ## Interface conventions
 
@@ -91,29 +90,33 @@ The services run unchanged in three places: the browser (PGlite), tests
 
 ## Where things stand (26 Dec 2026)
 
-Built and tested:
+Everything in the PRD's "In v1" list is built and tested: purchases, stock,
+sales, memo, returns, payments, ledgers, cash/bank/USD books, FX, exports,
+backup, change log, year closing, plus sample books. The README lists it.
 
-- Calculation module, database schema, backup and restore.
-- Screens: stock list with search and detail, purchase entry with live
-  pricing, parties, settings (Stock ID numbering, backup, restore).
+Things worth knowing:
 
-Next, in PRD build order:
+- `ripple.ts` is the only place that re-shares cost, dues and FX rates after a
+  change. Call it rather than patching amounts.
+- `pgliteDb().transaction` flushes to IndexedDB itself. PGlite's own
+  `transaction()` does not, and a save was lost when the tab closed at once.
+- `ANALYZE` runs when the books open. PGlite has no autovacuum.
+- The sample (`sample.ts`) goes through the real services and lives in memory.
+  It must never reach IndexedDB or a backup.
+- The built page has a Content-Security-Policy (`apps/web/vite.config.ts`): no
+  inline script or style, no request to another site.
 
-3. Local sales: sale, sale lines, `SALE_OUT` movement, receivable, profit
-   (use `allocateCost` and `netProfit` from core), plus the Stock ID lookup.
-4. Payments with allocation, advances, party ledger, weekly due view.
-5. USD deals: overseas purchases and sales, pending FX, conversions, sale
-   expenses.
-6. Multi-stone deals from a sheet, parcels with part-sales, memo, returns.
-7. Cash, bank and USD books, financial year, Excel exports.
+Next: the trader tests it, and his answers and ten real deals replace the
+assumptions and sample test values. Then the PRD's "Later" list.
 
 Known gaps:
 
-- Not enforced yet: a certified or single stone selling whole, audit entries
-  for edits and voids, the edit-lock rules.
+- Shipping is not posted to a cash or bank book by itself.
+- A correction cannot add or remove stones on a purchase.
+- Memo asking price is in the schema but not on the screen.
 - Only tested in Chrome. No offline install (no service worker).
 - Backups are a manual download. The app reminds after two days.
-- `apps/api` has no login. It is not used by the browser app.
+- `apps/api` has no login and covers only parties, purchases and stock.
 - Thirteen questions for the trader are open. See "Questions for the trader"
   in the PRD.
 

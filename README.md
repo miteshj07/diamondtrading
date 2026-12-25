@@ -8,17 +8,37 @@ The spec is `docs/PRD-v1.1.md`; notes for Claude Code are in `CLAUDE.md`.
 page. Its database is a real Postgres (PGlite, compiled to WebAssembly) that
 lives in the browser's own storage. No server receives any data.
 
-## What is built so far
+## What is built
 
-| Part | Where | State |
-| --- | --- | --- |
-| Calculation module | `packages/core` | Done, 24 tests |
-| Database schema | `db/migrations/001_init.sql` | Done, 11 tests |
-| Business logic: parties, Stock IDs, purchase entry, stock, backup and restore | `packages/services` | Done, 3 backup tests plus the API tests |
-| Web app: stock, purchase entry, parties, settings, backup | `apps/web` | Done, 25 checks in a real browser |
-| Sales, payments, memo, cash and bank books | schema only | Next slices |
-| Excel export | not started | Later |
-| Server API (optional, not needed for the browser app) | `apps/api` | Done for the same features, 14 tests |
+Everything in the PRD's "In v1" list:
+
+- **Home:** profit in the last 30 days, stock at cost, what to collect and pay,
+  what is due next, memo stones to call back.
+- **Stock:** search by Stock ID, report number or specs. One card per stone
+  with its purchase, sale, profit, payments and history. Broker-safe list.
+- **Deals:** purchases and sales, local and overseas, part-sales, brokerage,
+  shipping, commission, returns, corrections and voids.
+- **Memo:** out, back, or sold from the memo.
+- **Payments:** oldest bill first or split by hand, advances, due this week.
+- **Cash and bank:** one book per account, entries, transfers, dollar conversion.
+- **Parties:** running ledger and an Excel statement.
+- **Settings:** backup, restore, five Excel files, numbering, financial year,
+  closing a year, and a log of every change.
+- **Sample books:** two months of made-up trading, held in memory only, apart
+  from the real books.
+
+The PRD's "Later" list is not built: importing seller sheets, reports, reading
+certificates, splitting or mixing parcels, automatic backups and logins.
+
+## How it is tested
+
+| Check | What it covers |
+| --- | --- |
+| `npm test` | Hand-worked money values, schema guards, hostile input, damaged backups, and 700 random deals after which every balance must still agree |
+| `npm run e2e` | Two walks through the built site in Chrome: every screen, crash straight after a save, tampered files, injected scripts, phone width |
+
+With five years of books (5,000 stones, 4,000 sales) every screen opened in
+about a quarter of a second on the development Mac.
 
 ## Run it
 
@@ -69,12 +89,14 @@ rows, then applies any newer migrations.
 packages/core/src/       exact arithmetic and every pricing rule
   rules.ts               the assumptions the trader still has to confirm
 packages/services/src/   business logic, written against a small Db interface
-  purchases.ts           save a deal: price, Stock IDs, stock, payable, audit log
+  purchases.ts           save, correct, void and return a purchase
+  sales.ts, money.ts     sales and memo; payments, ledgers and books
+  ripple.ts              re-share cost, dues and rates after a change
   backup.ts              export and restore
 apps/web/                the browser app (React + Vite)
   src/books.ts           opens the in-browser database, backup, restore
-  src/screens/           Stock, Purchase, Parties, Settings
-  e2e/smoke.mjs          browser walk-through
+  src/screens/           one file per screen
+  e2e/                   browser walk-throughs
 apps/api/                the same logic behind HTTP, for a hosted Postgres
 db/migrations/           tables, views and guards
 .github/workflows/       GitHub Pages deploy
@@ -133,17 +155,23 @@ ten of the trader's real deals as soon as his sheets arrive.
 - Cash, bank and USD book balances come from `v_account_balance`.
 - Rows are voided with a reason, never deleted.
 
-Not enforced yet: a certified or single stone selling whole, audit entries for
-edits and voids, and the edit-lock rules.
+The services add: a single stone moves whole, a sold or paid purchase needs a
+reason to be changed, and a closed year is read-only.
 
 ## The optional server
 
-`npm run api` starts the same features behind HTTP on `127.0.0.1:3000`, using
-`DATABASE_URL` if set. It has no login, so keep it on localhost. The browser
+`npm run api` starts parties, purchases and stock behind HTTP on
+`127.0.0.1:3000`, using `DATABASE_URL` if set. It has no login, so it answers
+only this computer: other host names and other sites are refused. The browser
 app does not use it.
 
 ## Known limits
 
+- Shipping on a sale lowers its profit but is not taken out of a cash or bank
+  book by itself. Add it there as an entry.
+- Correcting a purchase cannot add or remove stones. Void it and enter it again.
+- Anything published under the same `<user>.github.io` address shares browser
+  storage with this app. Publish only pages you trust there.
 - Tested in Chrome. Other browsers are untested.
 - The first load downloads about 17 MB before compression (mostly the database engine). After that the
   browser caches it, but the app has no offline installer yet.

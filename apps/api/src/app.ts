@@ -37,6 +37,22 @@ function dbErrorMessage(error: { code?: string; constraint?: string; message?: s
 export function buildApp(db: Db): FastifyInstance {
   const app = Fastify({ logger: false });
 
+  // With no login, "local only" is the lock. Checking the names stops a web
+  // page from reaching this server through DNS rebinding or a cross-site post.
+  app.addHook('onRequest', async (request, reply) => {
+    const local = (address: string) => {
+      try {
+        return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(address).hostname);
+      } catch {
+        return false;
+      }
+    };
+    const { host, origin } = request.headers;
+    if (!host || !local(`http://${host}`) || (origin !== undefined && !local(origin))) {
+      return reply.code(403).send({ error: 'This server only answers this computer', details: [] });
+    }
+  });
+
   app.setErrorHandler((error: Error & { code?: string; statusCode?: number; constraint?: string }, _request, reply) => {
     if (error instanceof AppError) {
       return reply.code(error.status).send({ error: error.message, details: error.details });

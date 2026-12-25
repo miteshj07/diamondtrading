@@ -12,20 +12,21 @@ import {
 } from '@diamond/core';
 import {
   AppError,
-  createParty,
   createPurchase,
+  getPurchase,
   getStockIdCounter,
   listParties,
   setStockIdCounter,
+  updatePurchase,
   type Db,
   type Party,
   type PurchaseView,
   type StockIdCounter,
 } from '@diamond/services';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { dateLabel, inr, moneyIn, todayIso, usd } from '../format.js';
+import { attempt, dateLabel, inr, moneyIn, todayIso, usd } from '../format.js';
 import type { Go } from '../route.js';
-import { Field, Problems, StonePaper } from '../ui.js';
+import { Field, PartyPicker, Problems, StonePaper } from '../ui.js';
 
 type Mode = 'RAP' | 'FLAT_USD' | 'FLAT_INR';
 type Kind = 'CERTIFIED' | 'NON_CERT_SINGLE' | 'PARCEL';
@@ -33,6 +34,8 @@ type Currency = 'INR' | 'USD';
 
 interface LineDraft {
   key: number;
+  /** Set when correcting a saved stone. */
+  id: number | null;
   stockId: string;
   kind: Kind;
   carats: string;
@@ -75,6 +78,7 @@ interface DealDraft {
 let nextKey = 1;
 const newLine = (like?: LineDraft): LineDraft => ({
   key: nextKey++,
+  id: null,
   stockId: '',
   kind: like?.kind ?? 'CERTIFIED',
   carats: '',
@@ -114,6 +118,49 @@ const newDeal = (): DealDraft => ({
   lines: [newLine()],
 });
 
+/** A saved purchase, back in the form to be corrected. */
+const draftOf = (p: PurchaseView): DealDraft => ({
+  purchaseDate: p.purchaseDate,
+  supplierId: String(p.supplierId),
+  brokerId: p.brokerId ? String(p.brokerId) : '',
+  settlementCurrency: p.settlementCurrency,
+  bankRate: p.bankRate ? String(Number(p.bankRate)) : '',
+  defaultTermsPct: '',
+  cash: p.dueDays === 0,
+  dueDays: p.dueDays === 0 ? '' : String(p.dueDays),
+  invoiceRef: p.invoiceRef ?? '',
+  comments: p.comments ?? '',
+  lines: p.lots.map((l) => ({
+    ...newLine(),
+    id: l.id,
+    stockId: l.stockId,
+    kind: l.kind as Kind,
+    carats: l.carats,
+    pcs: l.pcs === null ? '' : String(l.pcs),
+    shape: l.shape ?? '',
+    color: l.color ?? '',
+    clarity: l.clarity ?? '',
+    cut: l.cut ?? '',
+    polish: l.polish ?? '',
+    symmetry: l.symmetry ?? '',
+    fluorescence: l.fluorescence ?? '',
+    lab: l.lab ?? '',
+    reportNo: l.reportNo ?? '',
+    measurements: l.measurements ?? '',
+    tablePct: l.tablePct ?? '',
+    depthPct: l.depthPct ?? '',
+    remarks: l.remarks ?? '',
+    mode: l.pricing.mode,
+    rap: l.pricing.rap ?? '',
+    discountPct: l.pricing.discountPct ?? '',
+    termsPct: l.pricing.termsPct,
+    ratePerCarat: l.pricing.ratePerCarat ?? '',
+  })),
+});
+
+// A half-typed purchase survives a look at another screen.
+let unsaved: DealDraft | null = null;
+
 // ---------------------------------------------------------------------------
 // Live pricing, using the same calculation module that saves the deal
 // ---------------------------------------------------------------------------
@@ -125,14 +172,6 @@ interface Preview {
   totalInr: bigint | null;
   weight: bigint | null;
 }
-
-const attempt = <T,>(fn: () => T): T | null => {
-  try {
-    return fn();
-  } catch {
-    return null;
-  }
-};
 
 function preview(line: LineDraft, deal: DealDraft): Preview {
   const currency: Currency = line.mode === 'FLAT_INR' ? 'INR' : 'USD';
@@ -189,6 +228,7 @@ function toRequest(deal: DealDraft) {
     // Only what is on screen for that type of stone is saved: a parcel has
     // no cut grade, and only a certified stone has a lab and report.
     lines: deal.lines.map((l) => ({
+      ...(l.id !== null ? { id: l.id } : {}),
       stockId: optional(l.stockId),
       kind: l.kind,
       carats: l.carats.trim(),
@@ -292,7 +332,7 @@ function Saved({ purchase, onAnother, go }: { purchase: PurchaseView; onAnother:
       </div>
       <div className="form-actions">
         <button type="button" className="button" onClick={onAnother}>
-          Enter another purchase
+          Add another purchase
         </button>
         <button type="button" className="button-quiet" onClick={() => go('stock')}>
           View stock
@@ -357,22 +397,6 @@ function LineEditor({
         <Field label="Clarity">
           <input value={line.clarity} onChange={set('clarity')} list="clarities" />
         </Field>
-        {line.kind !== 'PARCEL' && (
-          <>
-            <Field label="Cut">
-              <input value={line.cut} onChange={set('cut')} list="grades" />
-            </Field>
-            <Field label="Polish">
-              <input value={line.polish} onChange={set('polish')} list="grades" />
-            </Field>
-            <Field label="Symmetry">
-              <input value={line.symmetry} onChange={set('symmetry')} list="grades" />
-            </Field>
-            <Field label="Fluorescence">
-              <input value={line.fluorescence} onChange={set('fluorescence')} list="fluors" />
-            </Field>
-          </>
-        )}
         {line.kind === 'CERTIFIED' && (
           <>
             <Field label="Lab">
@@ -433,11 +457,35 @@ function LineEditor({
         </dl>
       </div>
 
+      {line.kind !== 'PARCEL' && (
+        <div className="stone-grid">
+          <Field label="Cut">
+            <input value={line.cut} onChange={set('cut')} list="grades" />
+          </Field>
+          <Field label="Polish">
+            <input value={line.polish} onChange={set('polish')} list="grades" />
+          </Field>
+          <Field label="Symmetry">
+            <input value={line.symmetry} onChange={set('symmetry')} list="grades" />
+          </Field>
+          <Field label="Fluorescence">
+            <input value={line.fluorescence} onChange={set('fluorescence')} list="fluors" />
+          </Field>
+          {!(line.cut || line.polish || line.symmetry) && (
+            <button type="button" className="button-quiet fill" onClick={() => onChange({ cut: 'EX', polish: 'EX', symmetry: 'EX', fluorescence: line.fluorescence || 'NON' })}>
+              Fill EX EX EX NON
+            </button>
+          )}
+        </div>
+      )}
+
       {line.more && (
         <div className="stone-grid">
-          <Field label="Stock ID" hint={`Leave blank for ${autoId}`}>
-            <input value={line.stockId} onChange={set('stockId')} placeholder={autoId} />
-          </Field>
+          {line.id === null && (
+            <Field label="Stock ID" hint={`Leave blank for ${autoId}`}>
+              <input value={line.stockId} onChange={set('stockId')} placeholder={autoId} />
+            </Field>
+          )}
           <Field label="Measurements">
             <input value={line.measurements} onChange={set('measurements')} placeholder="6.45 x 6.48 x 3.99" />
           </Field>
@@ -455,7 +503,7 @@ function LineEditor({
 
       <div className="stone-actions">
         <button type="button" className="button-quiet" onClick={() => onChange({ more: !line.more })} aria-expanded={line.more}>
-          {line.more ? 'Hide extra details' : 'Stock ID, measurements, remarks'}
+          {line.more ? 'Hide extra details' : line.id === null ? 'Stock ID, measurements, remarks' : 'Measurements, remarks'}
         </button>
         {canRemove && (
           <button type="button" className="button-quiet danger" onClick={onRemove}>
@@ -471,19 +519,32 @@ function LineEditor({
 // The screen
 // ---------------------------------------------------------------------------
 
-export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
+export function PurchaseScreen({ db, go, editId }: { db: Db; go: Go; editId: number | null }) {
   const [counter, setCounter] = useState<StockIdCounter | null | undefined>(undefined);
   const [parties, setParties] = useState<Party[]>([]);
-  const [deal, setDeal] = useState<DealDraft>(newDeal);
+  const [deal, setDeal] = useState<DealDraft>(() => (editId === null && unsaved) || newDeal());
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<PurchaseView | null>(null);
-  const [newSupplier, setNewSupplier] = useState<string | null>(null);
+  const [original, setOriginal] = useState<PurchaseView | null>(null);
+  const [reason, setReason] = useState('');
+  const [more, setMore] = useState(false);
+  const readParties = () => listParties(db).then(setParties, setError);
 
   useEffect(() => {
     getStockIdCounter(db).then(setCounter, setError);
-    listParties(db).then(setParties, setError);
-  }, [db]);
+    void readParties();
+    if (editId !== null) {
+      getPurchase(db, editId).then((p) => {
+        setOriginal(p);
+        setDeal(draftOf(p));
+        setMore(Boolean(p.brokerId || p.invoiceRef || p.comments));
+      }, setError);
+    }
+  }, [db, editId]);
+  useEffect(() => {
+    if (editId === null) unsaved = deal;
+  }, [deal, editId]);
 
   const patch = (change: Partial<DealDraft>) => setDeal((d) => ({ ...d, ...change }));
   const patchLine = (key: number, change: Partial<LineDraft>) =>
@@ -509,22 +570,10 @@ export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
     [deal.purchaseDate, deal.cash, deal.dueDays],
   );
 
-  async function addSupplier() {
-    if (!newSupplier?.trim()) return;
-    try {
-      const party = await createParty(db, { name: newSupplier, isSupplier: true });
-      setParties(await listParties(db));
-      patch({ supplierId: String(party.id) });
-      setNewSupplier(null);
-      setError(null);
-    } catch (problem) {
-      setError(problem);
-    }
-  }
-
   async function save(event: FormEvent) {
     event.preventDefault();
     const problems = checkBeforeSave(deal);
+    if (original?.locked && !reason.trim()) problems.push('Reason: type why this purchase is being changed');
     if (problems.length > 0) {
       setError(new AppError(400, 'Some fields are missing', problems));
       window.scrollTo({ top: 0 });
@@ -533,7 +582,13 @@ export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
     setSaving(true);
     setError(null);
     try {
+      if (editId !== null) {
+        await updatePurchase(db, editId, { ...toRequest(deal), reason: optional(reason) });
+        go('deals', 'purchases');
+        return;
+      }
       setSaved(await createPurchase(db, toRequest(deal)));
+      setDeal(newDeal());
       setCounter(await getStockIdCounter(db));
       window.scrollTo({ top: 0 });
     } catch (problem) {
@@ -551,19 +606,18 @@ export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
         go={go}
         onAnother={() => {
           setSaved(null);
-          setDeal(newDeal());
         }}
       />
     );
   }
 
-  if (counter === undefined) return <section className="screen" aria-busy="true" />;
+  if (counter === undefined || (editId !== null && !original)) return <section className="screen"><Problems error={error} /></section>;
 
-  if (counter === null) {
+  if (counter === null && editId === null) {
     return (
       <section className="screen">
         <div className="screen-head">
-          <h1>New purchase</h1>
+          <h1>Add purchase</h1>
         </div>
         <StockIdSetup db={db} onDone={setCounter} />
       </section>
@@ -576,83 +630,24 @@ export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
     <form className="screen has-footer" onSubmit={save} noValidate>
       <Suggestions />
       <div className="screen-head">
-        <h1>New purchase</h1>
+        <h1>{editId === null ? 'Add purchase' : 'Correct purchase'}</h1>
       </div>
 
       <Problems error={error} />
 
+      {original?.locked && (
+        <div className="panel">
+          <Field label="Why is this being changed?" hint="A stone here was already sold, lent, returned or paid for. What you owe and the profit are worked out again.">
+            <input value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+        </div>
+      )}
+
       <div className="panel form-grid">
+        <PartyPicker db={db} parties={parties} role="supplier" label="Supplier" value={deal.supplierId} onChange={(supplierId) => patch({ supplierId })} onAdded={readParties} />
+
         <Field label="Purchase date">
           <input type="date" value={deal.purchaseDate} onChange={(e) => patch({ purchaseDate: e.target.value })} required />
-        </Field>
-
-        {newSupplier === null ? (
-          <Field label="Supplier">
-            <select
-              value={deal.supplierId}
-              onChange={(e) => (e.target.value === 'new' ? setNewSupplier('') : patch({ supplierId: e.target.value }))}
-            >
-              <option value="">Choose…</option>
-              {parties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-              <option value="new">Add a new supplier…</option>
-            </select>
-          </Field>
-        ) : (
-          <Field label="New supplier's name">
-            <span className="inline">
-              <input value={newSupplier} onChange={(e) => setNewSupplier(e.target.value)} autoFocus />
-              <button type="button" className="button" onClick={addSupplier}>
-                Add
-              </button>
-              <button type="button" className="button-quiet" onClick={() => setNewSupplier(null)}>
-                Cancel
-              </button>
-            </span>
-          </Field>
-        )}
-
-        <Field label="Broker" hint="For your records only">
-          <select value={deal.brokerId} onChange={(e) => patch({ brokerId: e.target.value })}>
-            <option value="">None</option>
-            {parties.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <Field label="Settled in">
-          <select
-            value={deal.settlementCurrency}
-            onChange={(e) => {
-              const currency = e.target.value as Currency;
-              setDeal((d) => ({
-                ...d,
-                settlementCurrency: currency,
-                // an INR price cannot be settled in USD
-                lines: currency === 'USD' ? d.lines.map((l) => (l.mode === 'FLAT_INR' ? { ...l, mode: 'FLAT_USD' } : l)) : d.lines,
-              }));
-            }}
-          >
-            <option value="INR">INR, local</option>
-            <option value="USD">USD, overseas</option>
-          </select>
-        </Field>
-
-        <Field
-          label="Bank rate, INR per USD"
-          hint={usdToInrDeal ? 'Needed: converts USD prices to rupees' : deal.settlementCurrency === 'USD' ? 'Optional reference' : undefined}
-        >
-          <input value={deal.bankRate} onChange={(e) => patch({ bankRate: e.target.value })} inputMode="decimal" placeholder="83.25" />
-        </Field>
-
-        <Field label="Default terms %" hint="Used by stones with no terms of their own">
-          <input value={deal.defaultTermsPct} onChange={(e) => patch({ defaultTermsPct: e.target.value })} placeholder="-2" />
         </Field>
 
         <Field label="Payment" hint={dueOn ? `Due ${dateLabel(dueOn)}` : undefined}>
@@ -674,13 +669,49 @@ export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
           </span>
         </Field>
 
-        <Field label="Invoice ref">
-          <input value={deal.invoiceRef} onChange={(e) => patch({ invoiceRef: e.target.value })} />
+        <Field label="Settled in">
+          <select
+            value={deal.settlementCurrency}
+            onChange={(e) => {
+              const currency = e.target.value as Currency;
+              setDeal((d) => ({
+                ...d,
+                settlementCurrency: currency,
+                // an INR price cannot be settled in USD
+                lines: currency === 'USD' ? d.lines.map((l) => (l.mode === 'FLAT_INR' ? { ...l, mode: 'FLAT_USD' } : l)) : d.lines,
+              }));
+            }}
+          >
+            <option value="INR">INR, local</option>
+            <option value="USD">USD, overseas</option>
+          </select>
         </Field>
 
-        <Field label="Comments" wide>
-          <input value={deal.comments} onChange={(e) => patch({ comments: e.target.value })} />
-        </Field>
+        {(usdToInrDeal || more) && (
+          <Field label="Bank rate, INR per USD" hint={usdToInrDeal ? 'Turns dollar prices into rupees' : 'For your records only'}>
+            <input value={deal.bankRate} onChange={(e) => patch({ bankRate: e.target.value })} inputMode="decimal" placeholder="90.25" />
+          </Field>
+        )}
+
+        {more && (
+          <>
+            <Field label="Default terms %" hint="Used by stones with no terms of their own">
+              <input value={deal.defaultTermsPct} onChange={(e) => patch({ defaultTermsPct: e.target.value })} placeholder="-2" />
+            </Field>
+            <PartyPicker db={db} parties={parties} role="broker" label="Broker" none="None" hint="For your records only" value={deal.brokerId} onChange={(brokerId) => patch({ brokerId })} onAdded={readParties} />
+            <Field label="Invoice ref">
+              <input value={deal.invoiceRef} onChange={(e) => patch({ invoiceRef: e.target.value })} />
+            </Field>
+            <Field label="Comments" wide>
+              <input value={deal.comments} onChange={(e) => patch({ comments: e.target.value })} />
+            </Field>
+          </>
+        )}
+        <div className="form-actions">
+          <button type="button" className="button-quiet" onClick={() => setMore(!more)} aria-expanded={more}>
+            {more ? 'Fewer details' : 'Terms, broker, invoice ref, comments'}
+          </button>
+        </div>
       </div>
 
       <div className="stones">
@@ -691,11 +722,12 @@ export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
             index={i}
             deal={deal}
             autoId={autoIds[i] ?? ''}
-            canRemove={deal.lines.length > 1}
+            canRemove={editId === null && deal.lines.length > 1}
             onChange={(change) => patchLine(line.key, change)}
             onRemove={() => setDeal((d) => ({ ...d, lines: d.lines.filter((l) => l.key !== line.key) }))}
           />
         ))}
+        {editId === null && (
         <button
           type="button"
           className="button-outline"
@@ -703,6 +735,7 @@ export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
         >
           Add another stone
         </button>
+        )}
       </div>
 
       <footer className="deal-bar">
@@ -731,7 +764,7 @@ export function PurchaseScreen({ db, go }: { db: Db; go: Go }) {
           )}
         </dl>
         <button className="button" disabled={saving}>
-          {saving ? 'Saving…' : 'Save purchase'}
+          {saving ? 'Saving…' : editId === null ? 'Save purchase' : 'Save changes'}
         </button>
       </footer>
     </form>

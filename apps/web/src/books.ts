@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import {
   exportBackup,
+  loadSample,
   migrate,
   parseBackup,
   pgliteDb,
@@ -9,6 +10,7 @@ import {
   type Db,
   type Migration,
 } from '@diamond/services';
+import { saveFile, todayIso } from './format.js';
 
 /**
  * The books live in this browser, in IndexedDB, as a real Postgres database
@@ -57,14 +59,55 @@ function takeTabLock(): Promise<boolean> {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Sample books
+// ---------------------------------------------------------------------------
+
+const SAMPLE_KEY = 'diamond-books.sample';
+
+/**
+ * The sample lives in memory only. It is rebuilt on every load, so its dates
+ * stay current, and it can never touch the real books in IndexedDB. The
+ * choice belongs to one tab and ends when the tab closes.
+ */
+export const isSample = (): boolean => sessionStorage.getItem(SAMPLE_KEY) === 'yes';
+
+/** Switch between the sample and the trader's own books. */
+export function showSample(on: boolean): void {
+  if (on) sessionStorage.setItem(SAMPLE_KEY, 'yes');
+  else sessionStorage.removeItem(SAMPLE_KEY);
+  window.location.hash = '#/home';
+  window.location.reload();
+}
+
+/** Nothing entered yet: offer the sample first. */
+export async function isUntouched(db: Db): Promise<boolean> {
+  const result = await db.query<{ used: boolean }>(
+    'SELECT (EXISTS (SELECT 1 FROM party) OR EXISTS (SELECT 1 FROM purchase) OR EXISTS (SELECT 1 FROM setting) OR EXISTS (SELECT 1 FROM account)) AS used',
+  );
+  return !result.rows[0]!.used;
+}
+
+const refuseSample = () => {
+  if (isSample()) throw new Error('These are sample books. Start your own books to back up or restore.');
+};
+
 let opened: Promise<Db> | null = null;
 
 export function openBooks(): Promise<Db> {
   opened ??= (async () => {
+    if (isSample()) {
+      const sample = pgliteDb(await PGlite.create());
+      await migrate(sample, MIGRATIONS);
+      await loadSample(sample, todayIso());
+      return sample;
+    }
     if (!(await takeTabLock())) throw new BooksBusyError();
     const lite = await PGlite.create(`idb://${currentName()}`);
     const db = pgliteDb(lite);
     await migrate(db, MIGRATIONS);
+    // PGlite has no autovacuum; without this, big books read many times slower.
+    await db.exec('ANALYZE');
     // Ask the browser not to clear this data when disk space runs low.
     void navigator.storage?.persist?.();
     return db;
@@ -102,20 +145,14 @@ const two = (n: number) => String(n).padStart(2, '0');
 
 /** Build a backup file and hand it to the browser to save. */
 export async function downloadBackup(): Promise<string> {
+  refuseSample();
   const db = await openBooks();
   const backup = await exportBackup(db);
   // File name in the user's own clock time, e.g. diamond-books-backup-2026-12-26-1815.json
   const at = new Date(backup.createdAt);
   const stamp = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}`;
   const fileName = `diamond-books-backup-${stamp}.json`;
-  const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  saveFile(fileName, JSON.stringify(backup), 'application/json');
   localStorage.setItem(BACKUP_KEY, backup.createdAt);
   window.dispatchEvent(new Event(BACKUP_EVENT));
   return fileName;
@@ -138,6 +175,7 @@ function deleteBrowserDatabase(name: string): Promise<void> {
  * Reload the page afterwards.
  */
 export async function restoreBooks(backup: BackupFile): Promise<void> {
+  refuseSample();
   const previous = currentName();
   const next = `${DEFAULT_NAME}-${Date.now()}`;
   const fresh = pgliteDb(await PGlite.create(`idb://${next}`));

@@ -21,7 +21,7 @@ beforeAll(async () => {
   server = new PGLiteSocketServer({ db: lite, port: 0, host: '127.0.0.1' });
   await server.start();
   db = pgDb(`postgres://postgres:postgres@${server.getServerConn()}/postgres`);
-  expect(await migrate(db)).toEqual(['001_init.sql']);
+  expect(await migrate(db)).toEqual(['001_init.sql', '002_returns_and_rates.sql']);
   app = buildApp(db);
   await app.ready();
 });

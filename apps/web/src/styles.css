@@ -24,8 +24,8 @@
   --amber: #8a5a00;
 
   --condensed: 82%;
-  --step--1: 0.8125rem; /* 13 */
-  --step-0: 0.9375rem; /* 15 */
+  --step--1: 0.875rem; /* 14 */
+  --step-0: 1rem; /* 16 */
   --step-1: 1.125rem; /* 18 */
   --step-2: 1.5rem; /* 24 */
   --step-3: 2rem; /* 32 */
@@ -154,7 +154,9 @@ a {
 /* ------------------------------------------------------------------ layout */
 
 main {
-  padding: 1.5rem;
+  max-width: 84rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 1.5rem;
 }
 
 .screen {
@@ -162,7 +164,7 @@ main {
   /* minmax(0, ...) lets a wide table scroll inside its own box on a phone
      instead of stretching the whole page */
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.25rem;
+  gap: 1.75rem;
   align-content: start;
 }
 
@@ -379,7 +381,7 @@ select:focus {
 }
 
 .filters input {
-  width: 15rem;
+  width: 20rem;
 }
 
 .filters select {
@@ -724,6 +726,342 @@ select:focus {
   color: var(--ink);
 }
 
+/* ------------------------------------------------------------------- shared */
+
+details summary {
+  color: var(--pencil);
+  font-size: var(--step--1);
+  cursor: pointer;
+}
+
+pre {
+  max-height: 20rem;
+  margin: 0.5rem 0;
+  overflow: auto;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.gain {
+  color: var(--green);
+}
+
+.loss {
+  color: var(--red);
+}
+
+a.button,
+a.button-outline,
+a.button-quiet {
+  display: inline-flex;
+  align-items: center;
+}
+
+a.button,
+a.button-outline {
+  text-decoration: none;
+}
+
+.button-large {
+  height: 3rem;
+  padding: 0 1.5rem;
+}
+
+.masthead-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+  padding-bottom: 0.625rem;
+}
+
+.sample-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+  padding: 0.5rem 1.5rem;
+  background: var(--tissue);
+  color: var(--ink);
+}
+
+.sample-bar .button-quiet {
+  height: auto;
+  font-weight: 650;
+}
+
+.welcome {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 44rem;
+  padding: 3rem 0;
+}
+
+.welcome h1 {
+  font-size: clamp(2rem, 6vw, 3.25rem);
+}
+
+.welcome .lead {
+  font-size: var(--step-1);
+}
+
+.quiet .button-quiet {
+  height: auto;
+}
+
+/* the one big number */
+.headline {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.headline h1 {
+  font-size: var(--step-1);
+  font-stretch: 100%;
+  letter-spacing: 0;
+}
+
+.figure {
+  font-size: clamp(2.5rem, 9vw, 4.5rem);
+  font-weight: 750;
+  font-stretch: var(--condensed);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  border-block: 1px solid var(--rule);
+}
+
+.tiles > * {
+  display: grid;
+  gap: 0.125rem;
+  align-content: start;
+  padding: 1rem 1.25rem;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+
+dl.tiles {
+  gap: 0 2rem;
+}
+
+dl.tiles > * {
+  padding-inline: 0;
+}
+
+.tiles > :is(a, button):hover {
+  background: var(--sheet);
+}
+
+.tiles > [aria-pressed='true'] {
+  background: var(--sheet);
+  box-shadow: inset 0 -4px 0 var(--ink);
+}
+
+.tiles > button {
+  cursor: pointer;
+}
+
+.tiles dt {
+  color: var(--pencil);
+}
+
+.tiles dt + dd,
+.tiles strong {
+  font-size: var(--step-2);
+  font-weight: 700;
+  font-stretch: var(--condensed);
+  color: var(--ink);
+}
+
+.tiles strong.loss {
+  color: var(--red);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: 2rem 3rem;
+}
+
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lines > li {
+  border-bottom: 1px solid var(--rule);
+}
+
+.lines > li:not(:has(> a)),
+.lines > li > a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1.25rem;
+  padding: 0.75rem 0;
+}
+
+.lines > li > a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.lines > li > a:hover {
+  background: var(--sheet);
+}
+
+.lines span:first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lines small {
+  display: block;
+  font-size: var(--step--1);
+  font-weight: 400;
+}
+
+.lines strong {
+  text-align: right;
+  font-stretch: var(--condensed);
+}
+
+.lines input.short {
+  width: 9rem;
+}
+
+.short-field {
+  width: 9rem;
+}
+
+.history {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.tabs button {
+  height: 2.25rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+
+.tabs button[aria-pressed='true'] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  min-height: 3rem;
+}
+
+.toolbar > strong {
+  margin-right: auto;
+}
+
+.toolbar > .tabs + strong {
+  margin: 0 0 0 auto;
+}
+
+.ask {
+  display: grid;
+  gap: 0.5rem;
+  min-width: min(20rem, 100%);
+  padding: 0.75rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  white-space: normal;
+}
+
+.table-wrap {
+  position: relative; /* keeps hidden labels inside the scrolling box */
+}
+
+.ledger td.wrap {
+  white-space: normal;
+  min-width: 12rem;
+}
+
+.ledger tr.is-open td {
+  background: var(--sheet);
+  white-space: normal;
+}
+
+.ledger tbody tr:not(.is-open):has(.row-link) {
+  cursor: pointer;
+}
+
+.ledger td .button-quiet {
+  height: auto;
+}
+
+.row-detail {
+  padding: 0.25rem 0 0.75rem;
+}
+
+.standing {
+  display: block;
+}
+
+.detail > section {
+  width: 100%;
+}
+
+.detail h3 {
+  margin-top: 0.5rem;
+}
+
+.add-stone {
+  max-width: 24rem;
+}
+
+.fill {
+  align-self: end;
+  text-align: left;
+}
+
+input[type='checkbox'] {
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--ink);
+}
+
+input[readonly] {
+  background: var(--paper);
+}
+
 /* ------------------------------------------------------------------ phones */
 
 @media (max-width: 52rem) {
@@ -733,6 +1071,10 @@ select:focus {
 
   .detail {
     position: static;
+  }
+
+  .split > .detail {
+    order: -1;
   }
 }
 
@@ -747,6 +1089,30 @@ select:focus {
 
   .brand {
     padding-bottom: 0.25rem;
+  }
+
+  .masthead {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .masthead nav {
+    order: 2;
+    flex-wrap: wrap;
+    gap: 0 1.25rem;
+  }
+
+  .masthead-actions {
+    margin: 0;
+    padding-bottom: 0.25rem;
+  }
+
+  .sample-bar {
+    padding: 0.5rem 1rem;
+  }
+
+  .welcome {
+    padding: 1rem 0;
   }
 
   h1 {

@@ -79,6 +79,26 @@ export function parseBackup(text: string): BackupFile {
   return b as BackupFile;
 }
 
+const DAMAGED = 'That backup is damaged or was edited, so it was not used. Try an older backup file.';
+
+/** Loading skips the triggers, so check here that every link leads somewhere. */
+async function hasLooseEnds(tx: Queryable): Promise<boolean> {
+  const links = (
+    await tx.query<{ child: string; column: string; parent: string }>(
+      `SELECT c.conrelid::regclass::text AS child, a.attname AS "column", c.confrelid::regclass::text AS parent
+         FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+        WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace AND cardinality(c.conkey) = 1`,
+    )
+  ).rows;
+  for (const l of links) {
+    const loose = await tx.query(
+      `SELECT 1 FROM ${l.child} x WHERE x.${quote(l.column)} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${l.parent} y WHERE y.id = x.${quote(l.column)}) LIMIT 1`,
+    );
+    if (loose.rows.length > 0) return true;
+  }
+  return (await tx.query('SELECT 1 FROM v_lot_balance WHERE on_hand_carats < 0 OR on_memo_carats < 0 LIMIT 1')).rows.length > 0;
+}
+
 /**
  * Load a backup into an empty database.
  *
@@ -111,11 +131,14 @@ export async function restoreBackup(db: Db, backup: BackupFile, migrations: read
     for (const [name, rows] of Object.entries(backup.tables)) {
       if (!tables.includes(name)) throw badRequest(`That backup has a table this app does not know: ${name}`);
       const overriding = identity.some((i) => i.table === name) ? 'OVERRIDING SYSTEM VALUE' : '';
-      await tx.query(
-        `INSERT INTO ${quote(name)} ${overriding} SELECT * FROM jsonb_populate_recordset(NULL::${quote(name)}, $1::jsonb)`,
+      const loaded = await tx.query(
+        `INSERT INTO ${quote(name)} ${overriding} SELECT * FROM jsonb_populate_recordset(NULL::${quote(name)}, $1::jsonb) RETURNING 1`,
         [rows],
       );
+      if (loaded.rows.length !== backup.counts[name]) throw badRequest(DAMAGED);
     }
+    const missing = Object.entries(backup.counts).some(([name, n]) => n > 0 && !(name in backup.tables));
+    if (missing || (await hasLooseEnds(tx))) throw badRequest(DAMAGED);
     // Continue numbering after the highest restored id.
     for (const { table, column } of identity) {
       await tx.query(

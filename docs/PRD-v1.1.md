@@ -291,7 +291,7 @@ The trader wants everything local, so the app runs in the browser. The business 
 
 **Build order**
 
-Each slice ends with the trader entering real deals. Slices 1 and 2 are built and tested, and local sales come next.
+Each slice ends with the trader entering real deals. All slices are built and tested with made-up deals; the trader's real deals come next.
 
 1. Foundations: confirm the thirteen questions, create the schema, and build the calculation module with tests taken from ten real deals. Set up backup and restore.
 2. Parties and certified single-stone purchases, which create stock and a payable.

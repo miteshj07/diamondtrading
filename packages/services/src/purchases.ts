@@ -16,8 +16,11 @@ import {
   type Rate,
 } from '@diamond/core';
 import { z } from 'zod';
+import { assertOpen, audit, dateInput, decimalInput, idInput, insert, reasonInput, requireParty, textInput } from './common.js';
 import type { Db, Queryable } from './db.js';
-import { badRequest, FieldErrors, notFound, parseBody } from './errors.js';
+import { badRequest, conflict, FieldErrors, notFound, parseBody } from './errors.js';
+import { recostLot, refreshPurchaseDue, refreshRate } from './ripple.js';
+import { checkWeight, lotForUse, parseCarats } from './sales.js';
 import { reserveStockIds } from './settings.js';
 
 // ---------------------------------------------------------------------------
@@ -25,8 +28,8 @@ import { reserveStockIds } from './settings.js';
 // so nothing is lost to floating point on the way in or out.
 // ---------------------------------------------------------------------------
 
-const text = z.string().trim().min(1);
-const decimal = z.string().trim().min(1);
+const text = textInput;
+const decimal = decimalInput;
 
 const pricingInput = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('RAP'), rap: decimal, discountPct: decimal, termsPct: decimal.nullish() }),
@@ -63,7 +66,7 @@ const lineInput = z.object({
 });
 
 const purchaseInput = z.object({
-  purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  purchaseDate: dateInput,
   invoiceRef: text.nullish(),
   supplierId: z.number().int().positive(),
   /** Reference only. A purchase broker never creates a due. */
@@ -333,7 +336,20 @@ export async function getPurchase(db: Queryable, id: number) {
       ? { ...due, amount: formatMoney(BigInt(due.amount)), pending: formatMoney(BigInt(due.pending)) }
       : null,
     lots: lots.map(lotView),
+    /** True once a stone was sold, lent, returned or paid for: edits then need a reason. */
+    locked: await isLocked(db, id),
   };
+}
+
+async function isLocked(db: Queryable, id: number): Promise<boolean> {
+  const used = await db.query(
+    `SELECT 1 FROM lot_movement m JOIN lot l ON l.id = m.lot_id WHERE l.purchase_id = $1 AND m.voided_at IS NULL AND m.kind <> 'PURCHASE_IN'
+     UNION ALL
+     SELECT 1 FROM payment_allocation pa JOIN due d ON d.id = pa.due_id WHERE d.purchase_id = $1 AND pa.voided_at IS NULL
+     LIMIT 1`,
+    [id],
+  );
+  return used.rows.length > 0;
 }
 
 export type PurchaseView = Awaited<ReturnType<typeof getPurchase>>;
@@ -342,22 +358,8 @@ export type PurchaseView = Awaited<ReturnType<typeof getPurchase>>;
 // Saving a purchase
 // ---------------------------------------------------------------------------
 
-async function requireParty(tx: Queryable, id: number, field: string): Promise<void> {
-  const found = await tx.query('SELECT 1 FROM party WHERE id = $1 AND voided_at IS NULL', [id]);
-  if (found.rows.length === 0) throw badRequest('Some fields are missing or invalid', [`${field}: no such party`]);
-}
-
-/**
- * Save a purchase deal. In one transaction this:
- *   - prices every stone or lot with the shared calculation module;
- *   - gives each line the next Stock ID unless one was typed;
- *   - adds each lot to stock as Available (the database writes the
- *     PURCHASE_IN movement);
- *   - creates one payable for the deal total, with its due date;
- *   - writes the audit log.
- */
-export async function createPurchase(db: Db, body: unknown, userId: number | null = null): Promise<PurchaseView> {
-  const input = parseBody(purchaseInput, body);
+/** Read the numbers and price every line, or list everything that is wrong. */
+function priceDeal(input: z.infer<typeof purchaseInput>) {
   const errors = new FieldErrors();
 
   const bankRate = input.bankRate != null ? errors.read('bankRate', () => rate(input.bankRate!)) : null;
@@ -382,8 +384,24 @@ export async function createPurchase(db: Db, body: unknown, userId: number | nul
   const lines = priced as PricedLine[];
   const total = lines.reduce((a, l) => a + (input.settlementCurrency === 'INR' ? l.costInr! : l.costUsd!), 0n);
   if (total <= 0n) throw badRequest('The deal total must be greater than zero');
+  return { deal, lines, total, dueDays: dueDays!, due: due! };
+}
+
+/**
+ * Save a purchase deal. In one transaction this:
+ *   - prices every stone or lot with the shared calculation module;
+ *   - gives each line the next Stock ID unless one was typed;
+ *   - adds each lot to stock as Available (the database writes the
+ *     PURCHASE_IN movement);
+ *   - creates one payable for the deal total, with its due date;
+ *   - writes the audit log.
+ */
+export async function createPurchase(db: Db, body: unknown, userId: number | null = null): Promise<PurchaseView> {
+  const input = parseBody(purchaseInput, body);
+  const { deal, lines, total, dueDays, due } = priceDeal(input);
 
   return db.transaction(async (tx) => {
+    await assertOpen(tx, input.purchaseDate);
     await requireParty(tx, input.supplierId, 'supplierId');
     if (input.brokerId != null) await requireParty(tx, input.brokerId, 'brokerId');
     await tx.query('UPDATE party SET is_supplier = true, updated_at = now() WHERE id = $1 AND NOT is_supplier', [input.supplierId]);
@@ -407,8 +425,8 @@ export async function createPurchase(db: Db, body: unknown, userId: number | nul
           input.settlementCurrency,
           deal.bankRate === null ? null : Number(deal.bankRate),
           Number(deal.defaultTermsBps),
-          dueDays!,
-          due!,
+          dueDays,
+          due,
           input.comments ?? null,
           userId,
         ],
@@ -467,7 +485,7 @@ export async function createPurchase(db: Db, body: unknown, userId: number | nul
     await tx.query(
       `INSERT INTO due (direction, party_id, purchase_id, currency, amount, due_date)
        VALUES ('PAYABLE', $1, $2, $3, $4::bigint, $5)`,
-      [input.supplierId, purchaseId, input.settlementCurrency, total.toString(), due!],
+      [input.supplierId, purchaseId, input.settlementCurrency, total.toString(), due],
     );
 
     const saved = await getPurchase(tx, purchaseId);
@@ -478,4 +496,171 @@ export async function createPurchase(db: Db, body: unknown, userId: number | nul
     );
     return saved;
   });
+}
+
+// ---------------------------------------------------------------------------
+// Changing a purchase
+// ---------------------------------------------------------------------------
+
+const purchaseEdit = purchaseInput.extend({
+  /** Every stone of the deal, by id. Stones cannot be added or dropped here. */
+  lines: z.array(lineInput.extend({ id: idInput })).min(1),
+  reason: text.nullish(),
+});
+
+/**
+ * Correct a purchase. Once a stone was sold, lent or paid for, a reason is
+ * needed, and the payable and every linked profit are worked out again.
+ */
+export async function updatePurchase(db: Db, id: number, body: unknown): Promise<PurchaseView> {
+  const input = parseBody(purchaseEdit, body);
+  const { deal, lines, dueDays, due } = priceDeal(input);
+  return db.transaction(async (tx) => {
+    const before = await getPurchase(tx, id);
+    await assertOpen(tx, before.purchaseDate, input.purchaseDate);
+    if (before.locked && !input.reason) throw conflict('This purchase already has a sale, memo, return or payment. Type a reason to change it.');
+    if (input.lines.length !== before.lots.length || input.lines.some((l) => !before.lots.some((b) => b.id === l.id))) {
+      throw badRequest('Stones cannot be added or removed here. Void the purchase and enter it again.');
+    }
+    await requireParty(tx, input.supplierId, 'supplierId');
+    if (input.brokerId != null) await requireParty(tx, input.brokerId, 'brokerId');
+    const paid = await tx.query('SELECT 1 FROM payment_allocation pa JOIN due d ON d.id = pa.due_id WHERE d.purchase_id = $1 AND pa.voided_at IS NULL', [id]);
+    if (paid.rows.length > 0 && (input.supplierId !== before.supplierId || input.settlementCurrency !== before.settlementCurrency)) {
+      throw conflict('A payment is linked to this purchase, so its supplier and currency cannot change. Unlink the payment first.');
+    }
+    const moved = (
+      await tx.query<{ lotId: number; first: string }>(
+        `SELECT m.lot_id::int AS "lotId", min(m.movement_date)::text AS first FROM lot_movement m JOIN lot l ON l.id = m.lot_id
+          WHERE l.purchase_id = $1 AND m.voided_at IS NULL AND m.kind <> 'PURCHASE_IN' GROUP BY m.lot_id`,
+        [id],
+      )
+    ).rows;
+    if (moved.some((m) => m.first < input.purchaseDate)) throw badRequest('A stone of this deal was already moved before that date');
+
+    await tx.query('UPDATE party SET is_supplier = true, updated_at = now() WHERE id = $1 AND NOT is_supplier', [input.supplierId]);
+    await tx.query(
+      `UPDATE purchase SET purchase_date = $2, invoice_ref = $3, supplier_id = $4, broker_id = $5, settlement_currency = $6, bank_rate = $7,
+              default_terms_bps = $8, due_days = $9, due_date = $10, comments = $11, updated_at = now() WHERE id = $1`,
+      [id, input.purchaseDate, input.invoiceRef ?? null, input.supplierId, input.brokerId ?? null, input.settlementCurrency,
+        deal.bankRate === null ? null : Number(deal.bankRate), Number(deal.defaultTermsBps), dueDays, due, input.comments ?? null],
+    );
+    const byHand = (await tx.query<{ v: boolean }>('SELECT rate_by_hand AS v FROM purchase WHERE id = $1', [id])).rows[0]!.v;
+
+    for (const [i, line] of input.lines.entries()) {
+      const p = lines[i]!;
+      const old = before.lots.find((l) => l.id === line.id)!;
+      const hasMoved = moved.some((m) => m.lotId === line.id);
+      if (hasMoved && old.kind !== line.kind) throw badRequest(`${old.stockId} was already moved, so its type cannot change`);
+      if (hasMoved && old.kind !== 'PARCEL' && formatCarats(p.weight) !== old.carats) throw badRequest(`${old.stockId} was already moved, so its weight cannot change`);
+      // A dollar cost whose rate the owner typed keeps that rate.
+      const keptRate = input.settlementCurrency === 'USD' && byHand && old.costFxRate !== null ? rate(old.costFxRate) : null;
+      const costInr = keptRate !== null ? usdToInr(p.costUsd!, keptRate) : p.costInr;
+      const costRate = keptRate ?? p.costFxRate;
+      await tx.query(
+        `UPDATE lot SET kind = $2, shape = $3, carats = $4, pcs = $5, color = $6, clarity = $7, cut = $8, polish = $9, symmetry = $10, fluorescence = $11,
+                lab = $12, report_no = $13, measurements = $14, table_pct = $15::numeric, depth_pct = $16::numeric, remarks = $17, pricing_mode = $18,
+                rap = $19::bigint, discount_bps = $20, terms_bps = $21, rate_per_carat = $22::bigint, price_per_carat = $23::bigint,
+                cost_usd = $24::bigint, cost_inr = $25::bigint, cost_fx_rate = $26, updated_at = now() WHERE id = $1`,
+        [line.id, line.kind, line.shape ?? null, Number(p.weight), line.pcs ?? null, line.color ?? null, line.clarity ?? null, line.cut ?? null,
+          line.polish ?? null, line.symmetry ?? null, line.fluorescence ?? null, line.lab ?? null, line.reportNo ?? null, line.measurements ?? null,
+          p.tablePct, p.depthPct, line.remarks ?? null, line.pricing.mode, p.rap?.toString() ?? null, p.discountBps === null ? null : Number(p.discountBps),
+          Number(p.termsBps), p.ratePerCarat?.toString() ?? null, p.pricePerCarat.toString(), p.costUsd?.toString() ?? null, costInr?.toString() ?? null,
+          costRate === null ? null : Number(costRate)],
+      );
+      await tx.query(`UPDATE lot_movement SET movement_date = $2, party_id = $3 WHERE lot_id = $1 AND kind = 'PURCHASE_IN' AND voided_at IS NULL`, [line.id, input.purchaseDate, input.supplierId]);
+      await recostLot(tx, line.id);
+    }
+    await tx.query('UPDATE due SET party_id = $2, currency = $3, due_date = $4, updated_at = now() WHERE purchase_id = $1 AND voided_at IS NULL', [id, input.supplierId, input.settlementCurrency, due]);
+    await refreshPurchaseDue(tx, id, 'Purchase corrected');
+    await refreshPurchaseRate(tx, id);
+
+    const after = await getPurchase(tx, id);
+    await audit(tx, 'purchase', id, before.locked ? 'UNLOCK' : 'UPDATE', { reason: input.reason, before, after });
+    return after;
+  });
+}
+
+async function refreshPurchaseRate(tx: Queryable, purchaseId: number): Promise<void> {
+  const d = (await tx.query<{ id: number }>('SELECT id::int AS id FROM due WHERE purchase_id = $1 AND voided_at IS NULL', [purchaseId])).rows[0];
+  if (d) await refreshRate(tx, d.id);
+}
+
+/** Cancel a purchase nothing has happened to yet. Its Stock IDs stay used. */
+export async function voidPurchase(db: Db, id: number, reason: string): Promise<void> {
+  const why = parseBody(reasonInput, reason);
+  await db.transaction(async (tx) => {
+    const before = await getPurchase(tx, id);
+    await assertOpen(tx, before.purchaseDate);
+    if (before.locked) throw conflict('This purchase already has a sale, memo, return or payment. Undo those first.');
+    await tx.query('UPDATE lot SET voided_at = now(), void_reason = $2 WHERE purchase_id = $1', [id, why]);
+    await tx.query('UPDATE lot_movement SET voided_at = now(), void_reason = $2 WHERE voided_at IS NULL AND lot_id IN (SELECT id FROM lot WHERE purchase_id = $1)', [id, why]);
+    await tx.query('UPDATE due SET voided_at = now(), void_reason = $2 WHERE purchase_id = $1 AND voided_at IS NULL', [id, why]);
+    await tx.query('UPDATE purchase SET voided_at = now(), void_reason = $2 WHERE id = $1', [id, why]);
+    await audit(tx, 'purchase', id, 'VOID', { reason: why, before });
+  });
+}
+
+const moveInput = z.object({ date: dateInput, carats: decimal });
+
+/** Send a stone, or part of a parcel, back to the supplier. */
+export async function returnToSupplier(db: Db, stockId: string, body: unknown): Promise<void> {
+  const input = parseBody(moveInput, body);
+  const weight = parseCarats(input.carats);
+  await db.transaction(async (tx) => {
+    await assertOpen(tx, input.date);
+    const lot = await lotForUse(tx, stockId);
+    checkWeight(lot, weight, input.date);
+    const deal = (await tx.query<{ id: number; supplier: number }>('SELECT p.id::int AS id, p.supplier_id::int AS supplier FROM purchase p JOIN lot l ON l.purchase_id = p.id WHERE l.id = $1', [lot.id])).rows[0]!;
+    await insert(tx, 'lot_movement', { lot_id: lot.id, movement_date: input.date, kind: 'PURCHASE_RETURN', carats: Number(weight), party_id: deal.supplier });
+    await recostLot(tx, lot.id);
+    await refreshPurchaseDue(tx, deal.id, 'Returned to the supplier');
+    await refreshPurchaseRate(tx, deal.id);
+    await audit(tx, 'lot', lot.id, 'UPDATE', { after: { returnedToSupplier: input.carats, date: input.date } });
+  });
+}
+
+/** Correct what a parcel weighs now. The cost stays on what is left. */
+export async function adjustWeight(db: Db, stockId: string, body: unknown): Promise<void> {
+  const input = parseBody(moveInput.extend({ reason: reasonInput }), body);
+  const weight = parseCarats(input.carats);
+  await db.transaction(async (tx) => {
+    await assertOpen(tx, input.date);
+    const lot = await lotForUse(tx, stockId);
+    if (lot.kind !== 'PARCEL') throw badRequest('Only a parcel can be weighed again. Correct a single stone on its purchase.');
+    if (lot.unsold === 0) throw badRequest(`${lot.stockId} has nothing left to weigh`);
+    if (input.date < lot.purchaseDate) throw badRequest(`${lot.stockId} was bought on ${lot.purchaseDate}, after this date`);
+    const change = weight - BigInt(lot.onHand);
+    if (change === 0n) throw badRequest('That is the weight already in the books');
+    await insert(tx, 'lot_movement', { lot_id: lot.id, movement_date: input.date, kind: 'ADJUSTMENT', carats: Number(change), note: input.reason });
+    await audit(tx, 'lot', lot.id, 'UPDATE', { reason: input.reason, before: { carats: formatCarats(BigInt(lot.onHand)) }, after: { carats: formatCarats(weight) } });
+  });
+}
+
+export interface PurchaseSummary {
+  id: number;
+  date: string;
+  supplier: string;
+  stockIds: string[];
+  carats: string;
+  currency: 'INR' | 'USD';
+  /** Null when everything in it went back to the supplier. */
+  amount: string | null;
+  pending: string | null;
+  dueDate: string;
+  /** False while a dollar purchase has no rupee cost yet. */
+  rateKnown: boolean;
+}
+
+export async function listPurchases(db: Queryable): Promise<PurchaseSummary[]> {
+  const rows = (
+    await db.query<Omit<PurchaseSummary, 'stockIds' | 'carats'> & { ids: string; carats: number }>(
+      `SELECT p.id::int AS id, p.purchase_date::text AS date, s.name AS supplier, l.ids, l.carats, p.settlement_currency AS currency,
+              v.amount::text AS amount, v.pending::text AS pending, p.due_date::text AS "dueDate", l.known AS "rateKnown"
+         FROM purchase p JOIN party s ON s.id = p.supplier_id
+         JOIN (SELECT purchase_id, string_agg(stock_id, '|' ORDER BY id) AS ids, sum(carats)::int AS carats, bool_and(cost_inr IS NOT NULL) AS known FROM lot WHERE voided_at IS NULL GROUP BY purchase_id) l ON l.purchase_id = p.id
+         LEFT JOIN v_due_status v ON v.purchase_id = p.id
+        WHERE p.voided_at IS NULL ORDER BY p.purchase_date DESC, p.id DESC`,
+    )
+  ).rows;
+  return rows.map(({ ids, ...r }) => ({ ...r, stockIds: ids.split('|'), carats: formatCarats(BigInt(r.carats)), amount: moneyOrNull(r.amount), pending: moneyOrNull(r.pending) }));
 }
