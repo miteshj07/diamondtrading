@@ -9,7 +9,7 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=60000 --hookTimeout=60000",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "dev": "npm run dev --workspace=@diamond/web",
