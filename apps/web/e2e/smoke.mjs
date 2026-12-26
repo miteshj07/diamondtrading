@@ -170,4 +170,33 @@ await run(async (browser, URL_) => {
   const overflow = await p2.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(overflow <= 0, `purchase entry fits a phone (${overflow}px)`);
   await fresh.close();
+
+  // --- an old laptop with little memory --------------------------------------
+  const onSmallLaptop = async (megabytes) => {
+    const context = await browser.newContext();
+    await context.addInitScript((limit) => {
+      const Real = WebAssembly.Memory;
+      const all = [];
+      const room = (pages) => {
+        if (all.reduce((sum, m) => sum + m.buffer.byteLength, 0) + pages * 65536 > limit) throw new RangeError('no memory');
+      };
+      const grow = Real.prototype.grow;
+      Real.prototype.grow = function (pages) { room(pages); return grow.call(this, pages); };
+      WebAssembly.Memory = class extends Real {
+        constructor(d) { room(d.initial); super(d); all.push(this); }
+      };
+    }, megabytes * 1048576);
+    const small = await context.newPage();
+    await small.goto(URL_);
+    await small.locator('main h1').waitFor({ timeout: 60_000 });
+    return small;
+  };
+  const enough = await onSmallLaptop(300);
+  check((await enough.getByText('could not be opened').count()) === 0, 'new books open in 300 MB of memory');
+  await enough.context().close();
+  const tooSmall = await onSmallLaptop(200);
+  await tooSmall.getByRole('button', { name: 'Copy details' }).click();
+  const details = await tooSmall.locator('pre.details').innerText();
+  check(/Browser: .*Chrome/.test(details) && /memory/i.test(details), 'a failed start gives details to send');
+  await tooSmall.context().close();
 });

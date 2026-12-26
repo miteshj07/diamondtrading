@@ -1,6 +1,6 @@
 import type { Db } from '@diamond/services';
 import { useEffect, useState } from 'react';
-import { BooksBusyError, downloadBackup, isSample, isUntouched, openBooks, showSample } from './books.js';
+import { BooksBusyError, downloadBackup, failureDetails, isSample, isUntouched, openBooks, showSample } from './books.js';
 import { useAction, useLastBackup } from './hooks.js';
 import { href, useRoute, type Route, type RouteName } from './route.js';
 import { BooksScreen } from './screens/Books.js';
@@ -133,7 +133,8 @@ export function App() {
           <div className="standby">
             <h1>The books could not be opened</h1>
             <p>{books.message}</p>
-            <p>Reload the page. If it still fails, do not clear the browser's data: your books may still be there.</p>
+            <p>Close other tabs and programs, then reload the page. If it still fails, do not clear the browser's data: your books may still be there.</p>
+            <FailureDetails message={books.message} />
           </div>
         )}
         {db && (
@@ -152,6 +153,32 @@ export function App() {
           </>
         )}
       </main>
+    </>
+  );
+}
+
+/** Text he can paste into a message, since nothing is ever sent from here. */
+function FailureDetails({ message }: { message: string }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const show = async () => {
+    setBusy(true);
+    const details = await failureDetails(message);
+    setText(details);
+    setBusy(false);
+    await navigator.clipboard?.writeText(details).catch(() => {});
+  };
+  if (!text) {
+    return (
+      <button type="button" onClick={() => void show()} disabled={busy}>
+        {busy ? 'Checking…' : 'Copy details'}
+      </button>
+    );
+  }
+  return (
+    <>
+      <p>Copied. Paste it into a message to whoever set this up, or send a photo of it. It holds nothing from your books.</p>
+      <pre className="details">{text}</pre>
     </>
   );
 }

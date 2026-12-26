@@ -172,6 +172,8 @@ app does not use it.
 - Correcting a purchase cannot add or remove stones. Void it and enter it again.
 - Anything published under the same `<user>.github.io` address shares browser
   storage with this app. Publish only pages you trust there.
+- Windows 7 stops at Chrome 109, which the database engine does not support and
+  this app is not tested on. Starting new books needs about 275 MB of free memory.
 - Tested in Chrome. Other browsers are untested.
 - The first load downloads about 17 MB before compression (mostly the database engine). After that the
   browser caches it, but the app has no offline installer yet.

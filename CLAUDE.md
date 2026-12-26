@@ -100,6 +100,8 @@ Things worth knowing:
   change. Call it rather than patching amounts.
 - `pgliteDb().transaction` flushes to IndexedDB itself. PGlite's own
   `transaction()` does not, and a save was lost when the tab closed at once.
+- `createLite` in `books.ts` keeps Postgres's cache at 16 MB. With the default
+  128 MB, starting new books needs about 400 MB and can fail on an old laptop.
 - `ANALYZE` runs when the books open. PGlite has no autovacuum.
 - The sample (`sample.ts`) goes through the real services and lives in memory.
   It must never reach IndexedDB or a backup.
@@ -114,6 +116,8 @@ Known gaps:
 - Shipping is not posted to a cash or bank book by itself.
 - A correction cannot add or remove stones on a purchase.
 - Memo asking price is in the schema but not on the screen.
+- The trader's laptop looks like Windows 7, where Chrome stops at 109. PGlite
+  does not support Chrome that old, and the app is not tested on it.
 - Only tested in Chrome. No offline install (no service worker).
 - Backups are a manual download. The app reminds after two days.
 - `apps/api` has no login and covers only parties, purchases and stock.
