@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 
 // The built page runs only its own files and can send nothing anywhere, so even
 // a bad script or backup file could not leak the books. PGlite needs wasm.
+// A page's meta policy does not reach its workers: see db.worker.ts.
 const policy = [
   "default-src 'none'",
   "script-src 'self' 'wasm-unsafe-eval'",

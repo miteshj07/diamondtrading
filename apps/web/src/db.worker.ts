@@ -5,6 +5,9 @@ import { AppError, pgliteDb, type Db, type Queryable } from '@diamond/services';
  * The database runs here, off the page's own thread. Chrome before 115 refuses
  * to load Postgres's libraries on the page thread, and Windows 7 stops at 109.
  * `db.ts` is the page's side of this.
+ *
+ * The page's Content-Security-Policy does not apply here, so this file must only
+ * answer database requests: never fetch, import or run anything it is sent.
  */
 
 export type Request = { id: number } & (

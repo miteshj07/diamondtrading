@@ -108,7 +108,9 @@ Things worth knowing:
 - The sample (`sample.ts`) goes through the real services and lives in memory.
   It must never reach IndexedDB or a backup.
 - The built page has a Content-Security-Policy (`apps/web/vite.config.ts`): no
-  inline script or style, no request to another site.
+  inline script or style, no request to another site. It does not cover the
+  database worker, because GitHub Pages cannot send headers. So the worker must
+  only answer database requests, and never load or run anything it is given.
 
 Next: the trader tests it, and his answers and ten real deals replace the
 assumptions and sample test values. Then the PRD's "Later" list.
