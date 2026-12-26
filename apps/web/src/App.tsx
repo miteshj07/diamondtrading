@@ -1,6 +1,7 @@
 import type { Db } from '@diamond/services';
 import { useEffect, useState } from 'react';
-import { BooksBusyError, downloadBackup, failureDetails, isSample, isUntouched, openBooks, showSample } from './books.js';
+import { BooksBusyError, downloadBackup, isSample, isUntouched, openBooks, showSample } from './books.js';
+import { failureDetails } from './db.js';
 import { useAction, useLastBackup } from './hooks.js';
 import { href, useRoute, type Route, type RouteName } from './route.js';
 import { BooksScreen } from './screens/Books.js';

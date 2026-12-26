@@ -28,5 +28,6 @@ export default defineConfig({
   ],
   // PGlite ships its own WebAssembly and data files; pre-bundling breaks them.
   optimizeDeps: { exclude: ['@electric-sql/pglite'] },
+  worker: { format: 'es' },
   build: { target: 'es2022', outDir: 'dist', emptyOutDir: true },
 });

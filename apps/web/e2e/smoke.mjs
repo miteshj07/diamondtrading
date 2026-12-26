@@ -171,32 +171,54 @@ await run(async (browser, URL_) => {
   check(overflow <= 0, `purchase entry fits a phone (${overflow}px)`);
   await fresh.close();
 
-  // --- an old laptop with little memory --------------------------------------
-  const onSmallLaptop = async (megabytes) => {
+  // --- Chrome 109, the last one for Windows 7 ----------------------------------
+  // It refuses to compile more than 4 KB of WebAssembly at once on the page's own
+  // thread, and lacks the newer functions removed here.
+  const likeChrome109 = async (broken) => {
     const context = await browser.newContext();
-    await context.addInitScript((limit) => {
-      const Real = WebAssembly.Memory;
-      const all = [];
-      const room = (pages) => {
-        if (all.reduce((sum, m) => sum + m.buffer.byteLength, 0) + pages * 65536 > limit) throw new RangeError('no memory');
-      };
-      const grow = Real.prototype.grow;
-      Real.prototype.grow = function (pages) { room(pages); return grow.call(this, pages); };
-      WebAssembly.Memory = class extends Real {
-        constructor(d) { room(d.initial); super(d); all.push(this); }
-      };
-    }, megabytes * 1048576);
-    const small = await context.newPage();
-    await small.goto(URL_);
-    await small.locator('main h1').waitFor({ timeout: 60_000 });
-    return small;
+    await context.addInitScript(() => {
+      for (const name of ['Module', 'Instance']) {
+        const Real = WebAssembly[name];
+        const sizes = (window.wasmSizes ??= new WeakMap());
+        WebAssembly[name] = new Proxy(Real, {
+          construct(target, args) {
+            const size = args[0].byteLength ?? sizes.get(args[0]) ?? 0;
+            if (size > 4096) throw new RangeError(`WebAssembly.${name} is disallowed on the main thread, if the buffer size is larger than 4KB.`);
+            const made = new target(...args);
+            if (name === 'Module') sizes.set(made, size);
+            return made;
+          },
+        });
+      }
+      for (const name of ['toSorted', 'toReversed', 'toSpliced', 'with']) delete Array.prototype[name];
+      for (const name of ['union', 'intersection', 'difference', 'isSubsetOf']) delete Set.prototype[name];
+      delete Object.groupBy;
+      delete Map.groupBy;
+      delete Promise.withResolvers;
+      delete Promise.try;
+      delete Array.fromAsync;
+    });
+    if (broken) await context.route('**/*.wasm', (route) => route.abort());
+    const old = await context.newPage();
+    await old.goto(URL_);
+    await old.locator('main h1').waitFor({ timeout: 60_000 });
+    return old;
   };
-  const enough = await onSmallLaptop(300);
-  check((await enough.getByText('could not be opened').count()) === 0, 'new books open in 300 MB of memory');
-  await enough.context().close();
-  const tooSmall = await onSmallLaptop(200);
-  await tooSmall.getByRole('button', { name: 'Copy details' }).click();
-  const details = await tooSmall.locator('pre.details').innerText();
-  check(/Browser: .*Chrome/.test(details) && /memory/i.test(details), 'a failed start gives details to send');
-  await tooSmall.context().close();
+  const old = await likeChrome109(false);
+  const failed = await old.getByText('could not be opened').count();
+  check(failed === 0, `new books open under Chrome 109's limits${failed ? ': ' + (await old.locator('main').innerText()) : ''}`);
+  if (!failed) {
+    await old.getByRole('button', { name: /sample books/ }).first().click();
+    await old.getByText('Preparing the sample books').waitFor({ state: 'detached', timeout: 60_000 }).catch(() => {});
+    await old.goto(`${URL_}#/stock`);
+    await old.locator('table.ledger tbody tr').first().waitFor({ timeout: 60_000 });
+    check(true, "the sample books open under Chrome 109's limits");
+  }
+  await old.context().close();
+
+  const broken = await likeChrome109(true);
+  await broken.getByRole('button', { name: 'Copy details' }).click();
+  const details = await broken.locator('pre.details').innerText();
+  check(/Browser: .*Chrome/.test(details) && /Test: an empty test database failed too/.test(details), 'a failed start gives details to send');
+  await broken.context().close();
 });

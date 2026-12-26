@@ -1,15 +1,14 @@
-import { PGlite } from '@electric-sql/pglite';
 import {
   exportBackup,
   loadSample,
   migrate,
   parseBackup,
-  pgliteDb,
   restoreBackup,
   type BackupFile,
   type Db,
   type Migration,
 } from '@diamond/services';
+import { openDb } from './db.js';
 import { saveFile, todayIso } from './format.js';
 
 /**
@@ -92,57 +91,18 @@ const refuseSample = () => {
   if (isSample()) throw new Error('These are sample books. Start your own books to back up or restore.');
 };
 
-// Postgres sets aside 128 MB for its cache by default, and an old laptop may
-// not have it: opening then fails. One trader's books do not need it.
-const createLite = (dataDir?: string, debug?: 1): Promise<PGlite> =>
-  PGlite.create({
-    dataDir,
-    debug,
-    initDbStartParams: ['--set', 'shared_buffers=16MB', '--set', 'max_connections=5'],
-    startParams: [...PGlite.defaultStartParams, '-c', 'shared_buffers=16MB', '-c', 'max_connections=5'],
-  });
-
-/**
- * What to send when the books will not open. PGlite prints the real reason only
- * in debug mode, so this starts an empty database in memory and listens. It
- * reads nothing from the books.
- */
-export async function failureDetails(message: string): Promise<string> {
-  const heard: string[] = [];
-  const { log, error } = console;
-  console.log = console.error = (...parts: unknown[]) => void heard.push(parts.map(String).join(' '));
-  let retry = 'an empty test database opened';
-  try {
-    await (await createLite(undefined, 1)).close();
-  } catch (e) {
-    retry = `an empty test database failed too: ${String(e)}`;
-  } finally {
-    console.log = log;
-    console.error = error;
-  }
-  const memory = (navigator as { deviceMemory?: number }).deviceMemory;
-  return [
-    `Diamond Books: ${message}`,
-    `Test: ${retry}`,
-    `Browser: ${navigator.userAgent}`,
-    `Computer memory: ${memory ? `about ${memory} GB` : 'not known'}`,
-    ...heard.filter((line) => /FATAL|PANIC|ERROR|out of memory/i.test(line)).slice(-8).map((line) => line.slice(0, 300)),
-  ].join('\n');
-}
-
 let opened: Promise<Db> | null = null;
 
 export function openBooks(): Promise<Db> {
   opened ??= (async () => {
     if (isSample()) {
-      const sample = pgliteDb(await createLite());
+      const sample = await openDb();
       await migrate(sample, MIGRATIONS);
       await loadSample(sample, todayIso());
       return sample;
     }
     if (!(await takeTabLock())) throw new BooksBusyError();
-    const lite = await createLite(`idb://${currentName()}`);
-    const db = pgliteDb(lite);
+    const db = await openDb(`idb://${currentName()}`);
     await migrate(db, MIGRATIONS);
     // PGlite has no autovacuum; without this, big books read many times slower.
     await db.exec('ANALYZE');
@@ -216,7 +176,7 @@ export async function restoreBooks(backup: BackupFile): Promise<void> {
   refuseSample();
   const previous = currentName();
   const next = `${DEFAULT_NAME}-${Date.now()}`;
-  const fresh = pgliteDb(await createLite(`idb://${next}`));
+  const fresh = await openDb(`idb://${next}`);
   try {
     await restoreBackup(fresh, backup, MIGRATIONS);
     await fresh.close();
